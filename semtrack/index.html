@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f4f8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="SemTrack">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- Privacy: the app may only load its own files. It cannot send your data to any other website. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>SemTrack</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="lock" class="lock" hidden>
+  <form id="lock-form" class="lock-box">
+    <img src="icons/icon-192.png" alt="" class="lock-logo">
+    <h1>SemTrack</h1>
+    <p class="muted">Enter your PIN</p>
+    <input id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="8" required aria-label="PIN">
+    <p id="lock-msg" class="danger small"></p>
+    <button class="btn primary" type="submit">Unlock</button>
+    <button class="btn link" type="button" id="forgot-pin">Forgot PIN?</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="top-in">
+      <button id="back" class="back" data-act="back" hidden aria-label="Back">‹</button>
+      <div class="grow">
+        <h1 id="title">Today</h1>
+        <p id="subtitle" class="muted"></p>
+      </div>
+    </div>
+  </header>
+
+  <main id="view"></main>
+
+  <button id="fab" class="fab" data-act="fab" aria-label="Add" hidden>+</button>
+
+  <nav id="tabs" class="tabs" aria-label="Main">
+    <button data-act="go" data-go="home">
+      <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home
+    </button>
+    <button data-act="go" data-go="tasks">
+      <svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Tasks
+    </button>
+    <button data-act="go" data-go="schedule">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Schedule
+    </button>
+    <button data-act="go" data-go="progress">
+      <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Progress
+    </button>
+    <button data-act="go" data-go="more">
+      <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" class="dot"/><circle cx="12" cy="12" r="1.6" class="dot"/><circle cx="19" cy="12" r="1.6" class="dot"/></svg>More
+    </button>
+  </nav>
+</div>
+
+<div id="sheet" class="sheet"></div>
+<div id="photo" class="photo-view" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<input id="import-file" type="file" accept="application/json,.json" hidden>
+
+<noscript>SemTrack needs JavaScript turned on.</noscript>
+<script src="app.js"></script>
+</body>
+</html>
