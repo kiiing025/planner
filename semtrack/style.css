@@ -294,4 +294,27 @@ p+p{margin-top:8px}
 .sheet.open .sheet-body>*:nth-child(4){animation-delay:.09s}
 .sheet.open .sheet-body>*:nth-child(n+5){animation-delay:.12s}
 
+/* ================= "What do I need?" calculator ================= */
+.goal{display:flex;align-items:center;gap:6px;width:100%;margin-top:10px;padding:9px 12px;border-radius:12px;background:var(--bg);font-size:13px;text-align:left;color:var(--text)}
+.goal .chev{margin-left:auto}
+.targets{display:flex;flex-wrap:wrap;gap:6px}
+.tc-result{margin:14px 0 4px;padding:14px 16px;border-radius:16px;background:var(--bg)}
+.tc-result .big{font-size:40px}
+.whatif{display:block;font-size:14px;margin:6px 0 2px}
+.whatif input[type=range]{display:block;width:100%;margin-top:12px;height:28px;-webkit-appearance:none;appearance:none;background:transparent}
+.whatif input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(90deg,var(--accent) var(--v,50%),var(--line) var(--v,50%))}
+.whatif input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#fff;border:3px solid var(--accent);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+#tc-what-out{min-height:20px;margin:6px 0 4px}
+
+/* ================= splash screen ================= */
+.splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(150deg,#4f46e5,#7c3aed);color:#fff;transition:opacity .45s ease,visibility .45s}
+.splash img{width:104px;height:104px;border-radius:24px;box-shadow:0 12px 32px rgba(20,10,60,.35);animation:splashpop .65s cubic-bezier(.3,1.5,.5,1) both}
+.splash b{font-size:26px;letter-spacing:.3px;animation:rise .5s .2s cubic-bezier(.2,.8,.2,1) both}
+.splash span{font-size:13px;opacity:.8;animation:rise .5s .32s cubic-bezier(.2,.8,.2,1) both}
+@keyframes splashpop{0%{transform:scale(.3) rotate(-12deg);opacity:0}100%{transform:none;opacity:1}}
+.splash.hide{opacity:0;visibility:hidden;pointer-events:none}
+.splash.hide img{transform:scale(1.15);transition:transform .45s ease}
+
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* With Reduce Motion the splash still fades out gently instead of vanishing */
+@media (prefers-reduced-motion:reduce){.splash.hide{transition:opacity .35s ease,visibility .35s!important}}

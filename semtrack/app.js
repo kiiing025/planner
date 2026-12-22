@@ -101,7 +101,7 @@ function defaultState() {
     v: 1, createdAt: Date.now(), subjects, components,
     tasks: [], classes: [], notes: [], grades: [], sessions: [], attendance: [],
     capstone: milestones.map(label => ({ id: uid(), label, done: false, doneAt: null })),
-    notified: {}, timer: null, formula: {},
+    notified: {}, timer: null, formula: {}, targets: {},
     settings: {
       theme: 'auto', scale: 'ph', passing: 75,
       // USTP grades at mid-term and end of term; final grade = 1/3 midterm + 2/3 final by default (Handbook Ch. 14)
@@ -221,6 +221,38 @@ function overallGrade(sid) {
   return wsum ? acc / wsum : null;
 }
 
+// ---------- "What do I need?" calculator ----------
+// Splits the final grade into the part already earned (components with scores) and the part
+// still to come (components with no scores yet, in any period), then solves for the average
+// needed on the remaining part. Scored components are assumed to stay at their current average.
+const TARGETS = USTP_SCALE.filter(([, g]) => +g <= 3).map(([, g, d]) => ({ g, d }));
+const minPctFor = g => USTP_SCALE.find(r => r[1] === g)[0] - 0.5; // 87.5 rounds to 88, the 1.75 cutoff
+const ceil1 = x => Math.ceil(x * 10 - 1e-9) / 10;
+function remainingWork(sid) {
+  const comps = (S.components[sid] || []).filter(c => +c.weight > 0);
+  const periods = S.settings.periods, pw = periodWeightsFor(sid);
+  const W = periods.reduce((a, _, i) => a + (+pw[i] || 0), 0);
+  const CW = comps.reduce((a, c) => a + +c.weight, 0);
+  if (!comps.length || !W || !CW) return null;
+  let known = 0, rem = 0;
+  const left = [];
+  periods.forEach((p, i) => {
+    const pf = (+pw[i] || 0) / W;
+    if (!pf) return;
+    comps.forEach(c => {
+      const items = S.grades.filter(g => g.subjectId === sid && g.period === p && g.component === c.name);
+      const tot = items.reduce((a, g) => a + (+g.total || 0), 0);
+      const share = pf * (+c.weight / CW);
+      if (items.length && tot) known += share * (items.reduce((a, g) => a + (+g.score || 0), 0) / tot) * 100;
+      else { rem += share; left.push({ period: p, name: c.name, share: share * 100 }); }
+    });
+  });
+  return { known, rem, left };
+}
+function neededFor(rw, g) { return rw && rw.rem > 1e-9 ? (minPctFor(g) - rw.known) / rw.rem : null; }
+function neededText(x) { return x == null ? '—' : x <= 0 ? 'Secured ✓' : x > 100 ? 'Out of reach' : `${ceil1(x)}%`; }
+function neededClass(x) { return x == null ? 'muted' : x <= 0 ? 'ok' : x > 100 ? 'danger' : x > 90 ? 'warn' : ''; }
+
 // ---------- progress stats ----------
 function activeDays() {
   const set = new Set();
@@ -339,6 +371,7 @@ const motionOK = () => !reduceMotion.matches;
 function animateView() {
   const v = $('#view');
   [...v.children].forEach((el, i) => el.style.setProperty('--i', Math.min(i, 12)));
+  v.classList.remove('enter'); void v.offsetWidth;
   v.classList.add('enter');
   const t = $('#title');
   t.classList.remove('title-in'); void t.offsetWidth; t.classList.add('title-in');
@@ -826,9 +859,69 @@ function viewGrades() {
       <div class="bar"><i style="width:${Math.min(100, o || 0)}%"></i></div>
       <div class="chips" style="margin-top:10px">${st.periods.map(pr => { const g = periodGrade(s.id, pr); return `<span class="chip sm">${esc(pr)}: ${g == null ? '—' : fmtGrade(g, true)}</span>`; }).join('')}</div>
       <div class="tiny muted" style="margin-top:8px">${n ? plural(n, 'score') + ' recorded' : 'No scores yet. Tap + to add one'}</div>
+      ${goalLine(s.id, n)}
     </div>`;
   }).join('');
   return html;
+}
+
+function goalLine(sid, n) {
+  const rw = remainingWork(sid);
+  if (!rw || rw.rem < 1e-9 || (!n && !S.targets[sid])) return '';
+  const g = S.targets[sid] || '3.00', x = neededFor(rw, g);
+  const what = x <= 0 ? 'already secured ✓' : x > 100 ? 'out of reach now' : `need ${ceil1(x)}% on the rest`;
+  return `<button type="button" class="goal" data-act="target-open" data-id="${sid}">🎯 <b>${g === '3.00' ? 'To pass' : 'Goal ' + g}:</b> <span class="${neededClass(x)}">${what}</span> <span class="chev">›</span></button>`;
+}
+
+function targetBody(sid) {
+  const rw = remainingWork(sid);
+  if (!rw) return `<p class="small muted">Set up how this subject is graded first.</p>
+    <div class="btn-row"><button type="button" class="btn small primary" data-act="edit-weights" data-id="${sid}">Edit weights</button></div>`;
+  if (rw.rem < 1e-9) return `<p>Every component has scores, so there's nothing left to calculate.</p>
+    <div class="row"><div class="big ${gradeClass(rw.known)}" style="margin:0">${toPH(rw.known)}</div><span class="small ${gradeClass(rw.known)}" style="font-weight:700">${ustp(rw.known).d} · ${rw.known.toFixed(1)}%</span></div>`;
+  const g = S.targets[sid] || '3.00', x = neededFor(rw, g), t = TARGETS.find(o => o.g === g);
+  const remPct = Math.round(rw.rem * 100);
+  const worst = rw.known, best = rw.known + rw.rem * 100;
+  const what = Math.min(100, Math.max(0, x <= 0 ? 75 : x > 100 ? 100 : Math.ceil(x)));
+  const headline = x <= 0
+    ? `<div class="big ok" style="margin:4px 0">Secured ✓</div><p class="small muted">You'll get at least <b>${g}</b> even with 0% on everything left.</p>`
+    : x > 100
+      ? `<div class="big danger" style="margin:4px 0">Out of reach</div><p class="small muted">You'd need <b>${ceil1(x)}%</b> on the rest, more than a perfect score. The best you can still get is <b>${toPH(best)}</b>.</p>`
+      : `<div class="big ${neededClass(x)}" style="margin:4px 0">${ceil1(x)}%</div><p class="small muted">is the average you need on the remaining <b>${remPct}%</b> of your grade to get <b>${g}</b>${t.d ? ` (${t.d})` : ''}.</p>`;
+  return `
+    <p class="small muted" style="margin:0 0 8px">Target grade</p>
+    <div class="targets">${TARGETS.map(o => `<button type="button" class="chip sm ${o.g === g ? 'on' : ''}" data-act="target-pick" data-id="${sid}" data-v="${o.g}">${o.g}</button>`).join('')}</div>
+    <div class="tc-result">${headline}</div>
+    <div class="gperiod"><b>What if…</b><span class="small muted">drag to try</span></div>
+    <label class="whatif">If I average <b id="tc-what-v">${what}%</b> on the rest
+      <input id="tc-what" type="range" min="0" max="100" step="1" value="${what}" aria-label="Average on remaining work">
+    </label>
+    <p class="small" id="tc-what-out"></p>
+    <p class="tiny muted">Still possible: ${toPH(worst)} (0% on the rest) to ${toPH(best)} (100% on the rest).</p>
+    <div class="gperiod"><b>All grades</b><span class="small muted">average needed</span></div>
+    ${TARGETS.map(o => { const n = neededFor(rw, o.g); return `<div class="gline"><b class="num" style="min-width:42px">${o.g}</b><span class="grow small muted">${o.d}</span><span class="small ${neededClass(n)}" style="font-weight:700">${neededText(n)}</span></div>`; }).join('')}
+    <div class="gperiod"><b>Counted as still to come</b><span class="small muted">${remPct}% of grade</span></div>
+    ${rw.left.map(l => `<div class="gline"><span class="grow small">${esc(l.period)} · ${esc(l.name)}</span><span class="small muted num">${+l.share.toFixed(1)}%</span></div>`).join('')}
+    <p class="hint" style="margin-top:10px">These parts have no scores yet. Parts that already have scores are assumed to stay at their current average. If something is already done but not recorded, add its score for an accurate result.</p>`;
+}
+function whatIfUpdate(sid, root) {
+  const r = $('#tc-what', root), out = $('#tc-what-out', root);
+  if (!r || !out) return;
+  const rw = remainingWork(sid), v = +r.value;
+  $('#tc-what-v', root).textContent = v + '%';
+  const p = rw.known + rw.rem * v;
+  out.innerHTML = `→ final grade <b class="${gradeClass(p)}">${toPH(p)}</b> <span class="muted">${ustp(p).d} · ${p.toFixed(1)}%</span>`;
+  r.style.setProperty('--v', v + '%');
+}
+function targetCalc(sid) {
+  const s = subj(sid);
+  if (!s) return;
+  openSheet(`${s.code} · what do I need?`, `<div id="tc-body">${targetBody(sid)}</div>`, {
+    onMount: f => {
+      f.addEventListener('input', e => { if (e.target.id === 'tc-what') whatIfUpdate(sid, f); });
+      whatIfUpdate(sid, f);
+    },
+  });
 }
 
 function gradeDetail(sid) {
@@ -848,7 +941,7 @@ function gradeDetail(sid) {
   let body = `<div class="row"><div class="big ${gradeClass(og)}" style="margin-top:0">${fmtGrade(og)}</div>${og == null ? '' : `<span class="small ${gradeClass(og)}" style="font-weight:700">${ustp(og).d}</span>`}</div>
     <p class="small muted">Final grade = ${esc(formulaLabel(sid))} · ${+s.units || 0} units</p>
     <p class="small muted">${comps.map(c => `${esc(c.name)} ${+c.weight}%`).join(' · ') || 'No grade components'}</p>
-    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn small" data-act="add-grade" data-id="${sid}">+ Add score</button><button type="button" class="btn small" data-act="edit-weights" data-id="${sid}">Edit weights</button></div>`;
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn small" data-act="add-grade" data-id="${sid}">+ Add score</button><button type="button" class="btn small" data-act="edit-weights" data-id="${sid}">Edit weights</button><button type="button" class="btn small" data-act="target-open" data-id="${sid}">🎯 What do I need?</button></div>`;
   periods.forEach(p => {
     const list = items.filter(g => g.period === p);
     const pg = periodGrade(sid, p);
@@ -1400,6 +1493,16 @@ const ACT = {
   'prog-tab': el => { UI.progTab = el.dataset.v; render({ anim: true }); },
   'cap-open': () => { UI.progTab = 'capstone'; go('progress'); },
   'grade-detail': el => gradeDetail(el.dataset.id),
+  'target-open': el => { const id = el.dataset.id; if (sheetOpen()) { closeSheet(); setTimeout(() => targetCalc(id), 280); } else targetCalc(id); },
+  'target-pick': el => {
+    const sid = el.dataset.id;
+    S.targets = S.targets || {};
+    S.targets[sid] = el.dataset.v;
+    save();
+    const body = $('#tc-body');
+    if (body) { body.innerHTML = targetBody(sid); whatIfUpdate(sid, body); }
+    if (UI.view === 'progress') { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  },
   'add-grade': el => { closeSheet(); setTimeout(() => gradeForm(el.dataset.id), 280); },
   'edit-weights': el => { closeSheet(); setTimeout(() => weightsForm(el.dataset.id), 280); },
   'del-grade': el => {
@@ -1488,6 +1591,7 @@ const ACT = {
     S.grades = S.grades.filter(keep); S.sessions = S.sessions.filter(keep); S.attendance = S.attendance.filter(keep);
     delete S.components[s.id];
     if (S.formula) delete S.formula[s.id];
+    if (S.targets) delete S.targets[s.id];
     if (UI.taskSubject === s.id) UI.taskSubject = '';
     if (UI.notesSubject === s.id) UI.notesSubject = '';
     if (S.timer?.subjectId === s.id) S.timer.subjectId = S.subjects[0]?.id || '';
@@ -1614,6 +1718,20 @@ $('#forgot-pin').addEventListener('click', async () => {
 // iPhone keeps Home Screen apps paused instead of closing them, so check for a new
 // version every time the app comes back to the screen, and switch to it automatically.
 let swReg = null, updateReady = false;
+// ---------- splash screen ----------
+// Shows the icon for about a second on launch, then fades into the app (or the PIN screen).
+const SPLASH_MIN = 1000;
+function hideSplash() {
+  const el = $('#splash');
+  if (!el || el.classList.contains('hide')) return;
+  const wait = Math.max(0, SPLASH_MIN - performance.now());
+  setTimeout(() => {
+    el.classList.add('hide');
+    if (!$('#app').hidden && motionOK()) animateView(); // play the card entrance as the splash lifts
+    setTimeout(() => el.remove(), 600);
+  }, wait);
+}
+
 function setupUpdates() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   let hasController = !!navigator.serviceWorker.controller;
@@ -1671,5 +1789,8 @@ async function boot() {
   setupUpdates();
   navigator.storage?.persist?.().catch(() => {});
   if (S.settings.pinHash) showLock(); else start();
+  hideSplash();
 }
+// Safety net: never leave the splash up if something goes wrong while loading.
+setTimeout(() => $('#splash')?.remove(), 5000);
 boot();
