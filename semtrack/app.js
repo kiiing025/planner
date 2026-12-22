@@ -102,6 +102,7 @@ function defaultState() {
     tasks: [], classes: [], notes: [], grades: [], sessions: [], attendance: [],
     capstone: milestones.map(label => ({ id: uid(), label, done: false, doneAt: null })),
     notified: {}, timer: null, formula: {}, targets: {},
+    gc: { clientId: '', token: null, tokenExp: 0, map: {}, courses: {}, lastSync: null, inbox: [], seenAnn: {}, err: null },
     settings: {
       theme: 'auto', scale: 'ph', passing: 75,
       // USTP grades at mid-term and end of term; final grade = 1/3 midterm + 2/3 final by default (Handbook Ch. 14)
@@ -128,6 +129,7 @@ function migrate(s) {
     if (!s.components[sub.id]) s.components[sub.id] = d.components.s322.map(c => ({ ...c }));
     if (sub.units === undefined) sub.units = 3;
   });
+  s.gc = { ...d.gc, ...s.gc };
   return s;
 }
 
@@ -455,6 +457,7 @@ function viewHome() {
 
   if (overdue.length) html += `<div class="card alert" data-act="go" data-go="tasks"><span class="ico">⚠️</span><div class="grow"><b class="danger">${plural(overdue.length, 'overdue task')}</b><div class="small muted">Tap to catch up</div></div><span class="chev">›</span></div>`;
   if (soon.length) html += `<div class="card alert warn" data-act="go" data-go="tasks"><span class="ico">⏰</span><div class="grow"><b>${plural(soon.length, 'task')} due within 24 hours</b><div class="small muted ellip">${esc(soon.sort(byDue).map(t => t.title).join(', '))}</div></div><span class="chev">›</span></div>`;
+  if (S.gc.inbox.length) html += `<div class="card alert info" data-act="gc-inbox"><span class="ico">📢</span><div class="grow"><b>${plural(S.gc.inbox.length, 'Classroom announcement')}</b><div class="small muted ellip">${esc(S.gc.inbox.map(a => codeOf(a.sid)).filter((v, i, a) => a.indexOf(v) === i).join(', '))} · tap to review</div></div><span class="chev">›</span></div>`;
   const attWarn = S.subjects.map(s => ({ s, st: attendanceStats(s.id) })).filter(x => ['over', 'edge', 'warn'].includes(x.st.status));
   if (attWarn.length) html += `<div class="card alert ${attWarn.some(x => x.st.status !== 'warn') ? '' : 'warn'}" data-act="att-open"><span class="ico">📋</span><div class="grow"><b>Attendance warning</b><div class="small muted ellip">${attWarn.map(x => `${esc(x.s.code)}: ${attendanceShort(x.st)}`).join(' · ')}</div></div><span class="chev">›</span></div>`;
   const hasData = S.tasks.length + S.grades.length + S.notes.length > 0;
@@ -515,7 +518,7 @@ function taskItem(t) {
     <button class="check ${t.done ? 'on' : ''}" data-act="toggle-task" data-id="${t.id}" aria-label="${t.done ? 'Mark not done' : 'Mark done'}"></button>
     <div class="grow">
       <div class="title">${esc(t.title)}</div>
-      <div class="meta"><span class="tag">${esc(codeOf(t.subjectId))}</span><span>${esc(t.type)}</span>${t.priority === 'high' ? '<span class="pri">! High</span>' : ''}<span class="${over ? 'danger' : ''}">${t.done ? '✓ Done ' + fmtDate(new Date(t.doneAt)) : d ? fmtDue(d) : 'No due date'}</span></div>
+      <div class="meta"><span class="tag">${esc(codeOf(t.subjectId))}</span><span>${esc(t.type)}</span>${t.gc?.id ? '<span class="gc-badge">Classroom</span>' : ''}${t.priority === 'high' ? '<span class="pri">! High</span>' : ''}<span class="${over ? 'danger' : ''}">${t.done ? '✓ Done ' + fmtDate(new Date(t.doneAt)) : d ? fmtDue(d) : 'No due date'}</span></div>
     </div>
   </div>`;
 }
@@ -526,8 +529,9 @@ function viewTasks() {
   const seg = `<div class="seg">${[['pending', 'To do'], ['done', 'Done'], ['all', 'All']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="task-filter" data-v="${k}">${l}</button>`).join('')}</div>`;
   const chips = `<div class="hchips"><button class="chip ${!sf ? 'on' : ''}" data-act="task-subj" data-v="">All subjects</button>${S.subjects.map(s => `<button class="chip ${sf === s.id ? 'on' : ''}" style="--c:${s.color}" data-act="task-subj" data-v="${s.id}">${esc(s.code)}</button>`).join('')}</div>`;
   let list = S.tasks.filter(t => (f === 'all' || (f === 'done' ? t.done : !t.done)) && (!sf || t.subjectId === sf));
+  const bar = gcBar();
   if (!list.length) {
-    return seg + chips + (f === 'done' ? emptyState('✅', 'No completed tasks yet', 'Tasks you finish will show up here.') : emptyState('📝', 'No tasks here', 'Tap + to add an assignment, quiz, exam or project.'));
+    return seg + bar + chips + (f === 'done' ? emptyState('✅', 'No completed tasks yet', 'Tasks you finish will show up here.') : emptyState('📝', 'No tasks here', 'Tap + to add an assignment, quiz, exam or project.'));
   }
   const now = new Date();
   const groups = [['Overdue', []], ['Today', []], ['Tomorrow', []], ['This week', []], ['Later', []], ['No due date', []], ['Completed', []]];
@@ -544,16 +548,17 @@ function viewTasks() {
     else G.Later.push(t);
   });
   G.Completed.sort((a, b) => b.doneAt - a.doneAt);
-  return seg + chips + groups.filter(([, a]) => a.length).map(([name, a]) =>
+  return seg + bar + chips + groups.filter(([, a]) => a.length).map(([name, a]) =>
     `<div class="sec ${name === 'Overdue' ? 'danger' : ''}">${name} · ${a.length}</div><div class="card">${(name === 'Completed' ? a : a.sort(byDue)).map(taskItem).join('')}</div>`
   ).join('');
 }
 
 function defaultDue() { const n = new Date(); return toLocalInput(new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 23, 59)); }
 
-function taskForm(t) {
+function taskForm(t, draft) {
   const isNew = !t;
-  const v = t || { title: '', subjectId: UI.taskSubject || S.subjects[0]?.id, type: 'Assignment', due: defaultDue(), priority: 'med', notes: '' };
+  const v = t || { title: '', subjectId: UI.taskSubject || S.subjects[0]?.id, type: 'Assignment', due: defaultDue(), priority: 'med', notes: '', ...draft };
+  const gcLink = (t || draft)?.gc?.link;
   openSheet(isNew ? 'New task' : 'Edit task', `
     <label class="field"><span>Title</span><input name="title" required maxlength="140" value="${esc(v.title)}" placeholder="e.g. Chapter 1 draft"></label>
     <label class="field"><span>Subject</span><select name="subjectId">${subjectOptions(v.subjectId)}</select></label>
@@ -565,13 +570,18 @@ function taskForm(t) {
     <label class="field"><span>Notes (optional)</span><textarea name="notes" rows="3" placeholder="Instructions, links, group mates…">${esc(v.notes)}</textarea></label>
     <div class="actions">
       <button class="btn primary" type="submit">${isNew ? 'Add task' : 'Save changes'}</button>
+      ${gcLink ? `<a class="btn" href="${esc(gcLink)}" target="_blank" rel="noopener noreferrer">🏫 Open in Google Classroom</a>` : ''}
       ${isNew ? '' : `${t.due ? `<button type="button" class="btn" data-act="ics-task" data-id="${t.id}">📅 Add to iPhone Calendar (with alarms)</button>` : ''}
       <button type="button" class="btn danger-text" data-act="del-task" data-id="${t.id}">Delete task</button>`}
     </div>`, {
     onSubmit: d => {
       const clean = { title: d.title.trim(), subjectId: d.subjectId, type: d.type, priority: d.priority, due: d.due || '', notes: d.notes.trim() };
       if (!clean.title) { toast('Please enter a title'); return false; }
-      if (isNew) { S.tasks.push({ id: uid(), ...clean, done: false, doneAt: null, createdAt: Date.now() }); toast('Task added'); }
+      if (isNew) {
+        S.tasks.push({ id: uid(), ...clean, done: false, doneAt: null, createdAt: Date.now(), ...(draft?.gc ? { gc: draft.gc } : {}) });
+        if (draft?.gc?.ann) S.gc.inbox = S.gc.inbox.filter(a => a.id !== draft.gc.ann);
+        toast('Task added');
+      }
       else Object.assign(t, clean);
       save(); render(); checkReminders();
     },
@@ -1095,10 +1105,11 @@ function viewMore() {
     ['notes', '📝', 'Notes', `${plural(S.notes.length, 'note')} · class notes & whiteboard photos`],
     ['focus', '⏱️', 'Focus timer', 'Pomodoro study sessions'],
     ['settings', '⚙️', 'Settings', 'Subjects, grading, PIN lock, theme'],
+    ['gc', '🏫', 'Google Classroom', S.gc.clientId ? gcStatus() : 'Import assignments automatically'],
     ['backup', '💾', 'Backup & restore', lb ? 'Last backup ' + fmtDate(new Date(lb)) : 'No backup yet'],
     ['about', '🔒', 'Privacy', 'Where your data is stored'],
   ];
-  return `<div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" data-act="go" data-go="${v}"><span class="ico">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>
+  return `<div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" ${v === 'gc' ? 'data-act="gc-open"' : `data-act="go" data-go="${v}"`}><span class="ico">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>
     <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION} · works offline</p>`;
 }
 
@@ -1372,6 +1383,7 @@ function viewAbout() {
   return `<div class="card"><h3>Where your data lives</h3>
       <p>🔒 Everything you enter is saved <b>only on this device</b>, inside SemTrack's own storage.</p>
       <p>🚫 No account, no server, no tracking or analytics. The app is technically blocked from sending data to any other website.</p>
+      <p>🏫 The one exception is <b>Google Classroom sync</b>, only if you turn it on. It reads your classwork from Google (read-only). Nothing from SemTrack is uploaded, and the sign-in stays on this phone.</p>
       <p>📱 Data does <b>not</b> sync between devices. Your iPhone and laptop each keep their own copy.</p>
       <p>⚠️ Deleting the Home Screen app or clearing Safari website data erases your data. Export a backup regularly.</p>
       <p>🔑 The PIN lock is a privacy screen against people using your phone. It does not encrypt the data.</p>
@@ -1383,6 +1395,278 @@ function viewAbout() {
 }
 
 const VIEWS = { home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
+
+// ---------- Google Classroom sync ----------
+// Read-only. Your phone talks straight to Google: sign-in happens on Google's own page, and the
+// access token Google hands back (valid about 1 hour) stays on this device and is never exported.
+const GC_API = 'https://classroom.googleapis.com/v1/';
+const GC_SCOPES = ['classroom.courses.readonly', 'classroom.coursework.me.readonly', 'classroom.announcements.readonly']
+  .map(s => 'https://www.googleapis.com/auth/' + s).join(' ');
+const GC_STATE_KEY = 'semtrack-gc-state';
+let gcBusy = false, gcSignedInNow = false;
+
+const gcRedirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
+const gcTokenOK = () => !!(S.gc.token && Date.now() < S.gc.tokenExp);
+const gcUnmapped = () => Object.keys(S.gc.courses).filter(id => !S.gc.map[id]);
+function gcAgo(ts) {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : fmtDate(new Date(ts));
+}
+
+function gcSignIn() {
+  if (!S.gc.clientId) { gcSheet(); return; }
+  if (!navigator.onLine) { toast('You are offline. Connect to the internet to sync.'); return; }
+  const state = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem(GC_STATE_KEY, state);
+  flushSave();
+  location.href = gcAuthUrl(state);
+}
+function gcAuthUrl(state) {
+  const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  u.search = new URLSearchParams({
+    client_id: S.gc.clientId, redirect_uri: gcRedirectUri(), response_type: 'token',
+    scope: GC_SCOPES, include_granted_scopes: 'true', state,
+  });
+  return u.toString();
+}
+
+// Google sends you back to the app with the token in the address (#access_token=…). Read it, then wipe it.
+function gcHandleRedirect() {
+  const h = location.hash;
+  if (!/(^|[#&])(access_token|error)=/.test(h)) return null;
+  const p = new URLSearchParams(h.slice(1));
+  history.replaceState(null, '', location.pathname + location.search);
+  const expected = localStorage.getItem(GC_STATE_KEY);
+  localStorage.removeItem(GC_STATE_KEY);
+  if (!expected || p.get('state') !== expected) return null; // not a sign-in we started
+  if (p.get('error')) { S.gc.err = p.get('error') === 'access_denied' ? 'denied' : 'Google sign-in failed: ' + p.get('error'); return 'error'; }
+  S.gc.token = p.get('access_token');
+  S.gc.tokenExp = Date.now() + (+p.get('expires_in') || 3600) * 1000 - 60000;
+  S.gc.err = null;
+  gcSignedInNow = true;
+  save();
+  return 'ok';
+}
+
+async function gcGet(path, key, maxPages = 10) {
+  const out = [];
+  let page = '';
+  for (let i = 0; i < maxPages; i++) {
+    const url = GC_API + path + (path.includes('?') ? '&' : '?') + (page ? 'pageToken=' + encodeURIComponent(page) : '');
+    let res;
+    try { res = await fetch(url, { headers: { Authorization: 'Bearer ' + S.gc.token }, cache: 'no-store' }); }
+    catch { throw { code: 'network' }; }
+    if (res.status === 401) throw { code: 'auth' };
+    if (!res.ok) {
+      let msg = '';
+      try { msg = (await res.json())?.error?.message || ''; } catch { }
+      throw { code: res.status === 403 ? 'forbidden' : 'http', status: res.status, msg };
+    }
+    const j = await res.json();
+    out.push(...(j[key] || []));
+    page = j.nextPageToken;
+    if (!page) break;
+  }
+  return out;
+}
+
+// Classroom stores due dates in UTC; dueTime fields that are 0 are left out of the reply.
+function gcDue(w) {
+  if (!w.dueDate) return '';
+  const { year, month, day } = w.dueDate;
+  if (!w.dueTime) return toLocalInput(new Date(year, month - 1, day, 23, 59));
+  return toLocalInput(new Date(Date.UTC(year, month - 1, day, w.dueTime.hours || 0, w.dueTime.minutes || 0)));
+}
+function gcType(w) {
+  const t = w.title || '';
+  if (/quiz/i.test(t)) return 'Quiz';
+  if (/exam|test\b/i.test(t)) return 'Exam';
+  if (/project/i.test(t)) return 'Project';
+  if (/activit|lab\b|laboratory|exercise/i.test(t)) return 'Activity';
+  if (/read/i.test(t)) return 'Reading';
+  return w.workType && w.workType !== 'ASSIGNMENT' ? 'Activity' : 'Assignment';
+}
+function gcGuessSubject(c) {
+  const hay = `${c.name || ''} ${c.section || ''} ${c.descriptionHeading || ''}`.toUpperCase().replace(/\s+/g, '');
+  return S.subjects.find(s => s.code && hay.includes(s.code.toUpperCase().replace(/\s+/g, '')))?.id || null;
+}
+
+function gcUpsert(w, courseId, sid, sub, stats) {
+  const title = (w.title || 'Untitled').trim().slice(0, 140);
+  const due = gcDue(w);
+  const sig = `${title}|${due}`;
+  const turnedIn = sub && ['TURNED_IN', 'RETURNED'].includes(sub.state);
+  const doneAt = turnedIn ? (Date.parse(sub.updateTime) || Date.now()) : null;
+  const t = S.tasks.find(x => x.gc?.id === w.id);
+  if (!t) {
+    S.tasks.push({
+      id: uid(), title, subjectId: sid, type: gcType(w), priority: 'med', due,
+      notes: (w.description || '').trim().slice(0, 1500), done: !!turnedIn, doneAt,
+      createdAt: Date.parse(w.creationTime) || Date.now(),
+      gc: { id: w.id, course: courseId, link: w.alternateLink || '', sig },
+    });
+    stats.added++;
+    return;
+  }
+  // Follow changes made on Classroom, unless you've edited the title or due date yourself.
+  if (t.gc.sig !== sig && `${t.title}|${t.due}` === t.gc.sig) { t.title = title; t.due = due; stats.updated++; }
+  t.gc.sig = sig;
+  t.gc.link = w.alternateLink || t.gc.link;
+  if (turnedIn && !t.done) { t.done = true; t.doneAt = doneAt; stats.done++; }
+}
+
+async function gcSync({ manual = false } = {}) {
+  if (gcBusy || !S.gc.clientId) return;
+  if (!gcTokenOK()) { if (manual) gcSignIn(); return; }
+  if (!navigator.onLine) { if (manual) toast('You are offline. Connect to the internet to sync.'); return; }
+  gcBusy = true;
+  gcRefreshUI();
+  const stats = { added: 0, updated: 0, done: 0, ann: 0, newCourses: 0, failed: [] };
+  try {
+    const courses = await gcGet('courses?studentId=me&courseStates=ACTIVE&pageSize=100', 'courses');
+    const next = {};
+    courses.forEach(c => {
+      next[c.id] = { name: c.name || 'Untitled class', section: c.section || '', link: c.alternateLink || '' };
+      if (!(c.id in S.gc.map)) {
+        const guess = gcGuessSubject(c);
+        if (guess) S.gc.map[c.id] = guess;
+        stats.newCourses++;
+      }
+    });
+    S.gc.courses = next;
+    const recent = Date.now() - 21 * DAY_MS;
+    for (const [cid, sid] of Object.entries(S.gc.map)) {
+      if (!next[cid] || sid === 'skip' || !subj(sid)) continue;
+      try {
+        const [work, subs, anns] = await Promise.all([
+          gcGet(`courses/${cid}/courseWork?courseWorkStates=PUBLISHED&pageSize=100&orderBy=${encodeURIComponent('updateTime desc')}`, 'courseWork'),
+          gcGet(`courses/${cid}/courseWork/-/studentSubmissions?userId=me&pageSize=100`, 'studentSubmissions'),
+          gcGet(`courses/${cid}/announcements?announcementStates=PUBLISHED&pageSize=30&orderBy=${encodeURIComponent('updateTime desc')}`, 'announcements', 1),
+        ]);
+        const subBy = Object.fromEntries(subs.map(s => [s.courseWorkId, s]));
+        work.forEach(w => gcUpsert(w, cid, sid, subBy[w.id], stats));
+        anns.forEach(a => {
+          if (S.gc.seenAnn[a.id]) return;
+          S.gc.seenAnn[a.id] = 1;
+          const at = Date.parse(a.creationTime) || Date.now();
+          if (at < recent || !(a.text || '').trim()) return;
+          S.gc.inbox.push({ id: a.id, courseId: cid, sid, text: a.text.trim().slice(0, 3000), link: a.alternateLink || '', at });
+          stats.ann++;
+        });
+      } catch (e) {
+        if (e.code === 'auth' || e.code === 'network') throw e;
+        stats.failed.push(next[cid].name);
+      }
+    }
+    S.gc.lastSync = Date.now();
+    S.gc.err = stats.failed.length ? `Couldn't read ${stats.failed.join(', ')}. The others synced fine.` : null;
+    save();
+    if (stats.added) checkReminders(); // before the summary, so the summary toast is the one you see
+    const bits = [];
+    if (stats.added) bits.push(plural(stats.added, 'new task'));
+    if (stats.updated) bits.push(`${stats.updated} updated`);
+    if (stats.done) bits.push(`${stats.done} marked done`);
+    if (stats.ann) bits.push(plural(stats.ann, 'announcement'));
+    if (bits.length) toast('🏫 Classroom: ' + bits.join(', '));
+    else if (manual) toast('🏫 Classroom is up to date');
+    if (manual && gcUnmapped().length) setTimeout(() => { if (!sheetOpen()) gcSheet(); }, 600);
+  } catch (e) {
+    if (e.code === 'auth') { S.gc.token = null; S.gc.err = null; if (manual && !gcSignedInNow) { gcBusy = false; gcSignIn(); return; } }
+    else if (e.code === 'network') S.gc.err = "Couldn't reach Google. Check your internet and try again.";
+    else if (e.code === 'forbidden') S.gc.err = `Google refused access${e.msg ? ` ("${e.msg}")` : ''}. USTP may have turned off Classroom access for outside apps. If so, only USTP's IT office can allow it.`;
+    else S.gc.err = `Classroom sync failed${e.status ? ` (error ${e.status})` : ''}${e.msg ? ': ' + e.msg : ''}.`;
+    save();
+    if (manual && S.gc.err) toast('⚠️ ' + S.gc.err);
+  } finally {
+    gcBusy = false;
+    gcSignedInNow = false;
+    gcRefreshUI();
+  }
+}
+function gcAutoSync() {
+  if (S?.gc.clientId && gcTokenOK() && (!S.gc.lastSync || Date.now() - S.gc.lastSync > 10 * 60000)) gcSync();
+}
+function gcRefreshUI() {
+  if (!$('#app').hidden && !sheetOpen() && ['tasks', 'home'].includes(UI.view)) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  const box = $('#gc-body');
+  if (box) box.innerHTML = gcBody();
+}
+
+function gcStatus() {
+  if (gcBusy) return 'Syncing…';
+  if (!S.gc.lastSync) return 'Not synced yet';
+  return 'Synced ' + gcAgo(S.gc.lastSync);
+}
+function gcBar() {
+  if (!S.gc.clientId) return '';
+  const un = gcUnmapped().length;
+  return `<div class="gcbar">
+    <button type="button" class="grow gcbar-info" data-act="gc-open"><b>🏫 Google Classroom</b><span class="tiny ${un || S.gc.err ? 'warn' : 'muted'}">${un ? `${un === 1 ? '1 class needs' : un + ' classes need'} a subject` : S.gc.err ? 'Sync problem · tap for details' : gcStatus()}</span></button>
+    <button type="button" class="btn small ${gcBusy ? '' : 'primary'}" data-act="gc-sync" ${gcBusy ? 'disabled' : ''}>${gcBusy ? '<span class="spin"></span>' : 'Sync'}</button>
+  </div>`;
+}
+
+function gcBody() {
+  const g = S.gc;
+  const uri = gcRedirectUri();
+  let h = '';
+  if (g.err) h += `<div class="alert-box">${g.err === 'denied' ? 'You cancelled the Google sign-in. Tap Sync now to try again.' : esc(g.err)}</div>`;
+  if (!g.clientId) {
+    h += `<p class="small">Import assignments and due dates from Google Classroom as tasks, and mark them done when you turn them in. It's read-only, and your phone talks straight to Google.</p>
+      <p class="hint">One-time setup: follow the steps in the guide to get a <b>Client ID</b> from Google Cloud, then paste it below.</p>`;
+  } else {
+    h += `<div class="gline"><span class="grow small">Status</span><span class="small ${gcTokenOK() ? 'ok' : 'muted'}">${gcTokenOK() ? 'Signed in' : 'Signed out'} · ${gcStatus()}</span></div>
+      <div class="actions" style="margin-top:8px"><button type="button" class="btn primary" data-act="gc-sync" ${gcBusy ? 'disabled' : ''}>${gcBusy ? 'Syncing…' : gcTokenOK() ? '🔄 Sync now' : '🔑 Sign in with Google & sync'}</button></div>
+      <p class="tiny muted">Google keeps you signed in for about an hour. After that, Sync asks you to pick your account again.</p>`;
+    const ids = Object.keys(g.courses);
+    h += `<div class="gperiod"><b>Your classes</b><span class="small muted">${ids.length ? 'choose a subject for each' : ''}</span></div>`;
+    h += ids.length ? ids.map(id => {
+      const c = g.courses[id], v = g.map[id] || '';
+      return `<label class="gc-class ${v ? '' : 'need'}"><span class="grow"><b class="ellip">${esc(c.name)}</b>${c.section ? `<span class="tiny muted ellip">${esc(c.section)}</span>` : ''}</span>
+        <select data-change="gc-map" data-id="${esc(id)}">
+          ${v ? '' : '<option value="" selected>Choose…</option>'}
+          <option value="skip" ${v === 'skip' ? 'selected' : ''}>Don't import</option>
+          ${S.subjects.map(s => `<option value="${s.id}" ${v === s.id ? 'selected' : ''}>${esc(s.code)}</option>`).join('')}
+        </select></label>`;
+    }).join('') : '<p class="small muted">Sync once to see your classes here.</p>';
+    h += `<p class="hint">Classes whose name contains a subject code (like IT322) are matched automatically. Only classes linked to a subject are imported; set old ones to “Don't import”.</p>`;
+  }
+  h += `<div class="gperiod"><b>Setup</b></div>
+    <label class="field"><span>Client ID</span><input name="clientId" value="${esc(g.clientId)}" placeholder="1234…apps.googleusercontent.com" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <div class="actions"><button class="btn ${g.clientId ? '' : 'primary'}" type="submit">Save Client ID</button></div>
+    <p class="small" style="margin-top:12px">Paste these into Google Cloud when creating the Client ID:</p>
+    <div class="copy-row"><span class="tiny muted">Authorized JavaScript origin</span><code>${esc(location.origin)}</code><button type="button" class="btn small" data-act="gc-copy" data-v="${esc(location.origin)}">Copy</button></div>
+    <div class="copy-row"><span class="tiny muted">Authorized redirect URI</span><code>${esc(uri)}</code><button type="button" class="btn small" data-act="gc-copy" data-v="${esc(uri)}">Copy</button></div>
+    ${g.clientId ? `<button type="button" class="btn danger-text" data-act="gc-disconnect" style="margin-top:14px">Disconnect Google Classroom</button>` : ''}`;
+  return h;
+}
+function gcSheet() {
+  openSheet('Google Classroom', `<div id="gc-body">${gcBody()}</div>`, {
+    onSubmit: d => {
+      const id = (d.clientId || '').trim();
+      if (id && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)) { toast('That doesn’t look like a Client ID. It ends with .apps.googleusercontent.com'); return false; }
+      if (id !== S.gc.clientId) { S.gc.clientId = id; S.gc.token = null; S.gc.err = null; }
+      save(); toast(id ? 'Client ID saved' : 'Client ID removed');
+      $('#gc-body').innerHTML = gcBody();
+      return false;
+    },
+  });
+}
+
+function gcInboxSheet() {
+  const list = [...S.gc.inbox].sort((a, b) => b.at - a.at);
+  if (!list.length) { closeSheet(); return; }
+  openSheet('Classroom announcements', `<p class="hint">Teachers sometimes post activities as announcements. Turn the ones with work into tasks.</p>
+    ${list.map(a => `<div class="ann" style="--c:${colorOf(a.sid)}">
+      <div class="row"><span class="tag">${esc(codeOf(a.sid))}</span><span class="tiny muted grow">${fmtDate(new Date(a.at))}</span></div>
+      <div class="ann-text">${esc(a.text)}</div>
+      <div class="btn-row"><button type="button" class="btn small primary" data-act="gc-ann-task" data-id="${esc(a.id)}">+ Add as task</button>${a.link ? `<a class="btn small" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''}<button type="button" class="btn small" data-act="gc-ann-dismiss" data-id="${esc(a.id)}">Dismiss</button></div>
+    </div>`).join('')}
+    <button type="button" class="btn" data-act="gc-ann-clear" style="margin-top:6px">Dismiss all</button>`);
+}
 
 // ---------- reminders & badge ----------
 async function notify(title, body) {
@@ -1459,6 +1743,24 @@ const ACT = {
     setTimeout(() => { if (!sheetOpen()) render(); }, 520);
   },
   'edit-task': el => { const t = task(el.dataset.id); if (t) taskForm(t); },
+  'gc-open': () => gcSheet(),
+  'gc-sync': () => gcSync({ manual: true }),
+  'gc-copy': async el => { try { await navigator.clipboard.writeText(el.dataset.v); toast('Copied'); } catch { prompt('Copy this:', el.dataset.v); } },
+  'gc-disconnect': () => {
+    if (!confirm('Disconnect Google Classroom? Tasks already imported stay. To fully revoke access, also remove SemTrack at myaccount.google.com → Security → Third-party connections.')) return;
+    S.gc = { ...defaultState().gc, seenAnn: S.gc.seenAnn };
+    save(); closeSheet(); render(); toast('Google Classroom disconnected');
+  },
+  'gc-inbox': () => gcInboxSheet(),
+  'gc-ann-dismiss': el => { S.gc.inbox = S.gc.inbox.filter(a => a.id !== el.dataset.id); save(); render(); if (S.gc.inbox.length) gcInboxSheet(); else closeSheet(); },
+  'gc-ann-clear': () => { S.gc.inbox = []; save(); closeSheet(); render(); toast('Announcements dismissed'); },
+  'gc-ann-task': el => {
+    const a = S.gc.inbox.find(x => x.id === el.dataset.id);
+    if (!a) return;
+    const first = a.text.split(/\n/).map(x => x.trim()).find(Boolean) || 'Classroom task';
+    const draft = { title: first.length > 80 ? first.slice(0, 77) + '…' : first, subjectId: a.sid, notes: a.text.slice(0, 1500), gc: { ann: a.id, link: a.link } };
+    closeSheet(); setTimeout(() => taskForm(null, draft), 280);
+  },
   'del-task': el => {
     if (!confirm('Delete this task?')) return;
     S.tasks = S.tasks.filter(t => t.id !== el.dataset.id);
@@ -1615,6 +1917,7 @@ const ACT = {
     const copy = JSON.parse(JSON.stringify(S));
     copy.settings.pinHash = copy.settings.pinSalt = null;
     copy.timer = null;
+    if (copy.gc) { copy.gc.token = null; copy.gc.tokenExp = 0; }
     const ok = await shareOrDownload(`semtrack-backup-${dayKey(new Date())}.json`, JSON.stringify({ app: 'SemTrack', version: 1, exportedAt: new Date().toISOString(), state: copy }), 'application/json', true);
     if (ok) { S.settings.lastBackup = Date.now(); save(); render(); toast('Backup exported'); }
   },
@@ -1649,6 +1952,13 @@ const FORMS = {
 
 const CHG = {
   'timer-subj': el => { ensureTimer().subjectId = el.value; save(); render(); },
+  'gc-map': el => {
+    if (el.value) S.gc.map[el.dataset.id] = el.value; else delete S.gc.map[el.dataset.id];
+    save();
+    el.closest('.gc-class')?.classList.toggle('need', !el.value);
+    el.querySelector('option[value=""]')?.remove();
+    toast(el.value === 'skip' ? 'This class won’t be imported' : `Linked to ${codeOf(el.value)} · tap Sync now to import`);
+  },
 };
 
 document.addEventListener('click', e => {
@@ -1683,8 +1993,10 @@ $('#import-file').addEventListener('change', async e => {
     const when = obj.exportedAt ? new Date(obj.exportedAt).toLocaleString() : 'unknown date';
     if (!confirm(`Restore backup from ${when}? This replaces all data currently on this device.`)) return;
     const { pinHash, pinSalt } = S.settings;
+    const { token, tokenExp } = S.gc;
     S = migrate(st);
     S.settings.pinHash = pinHash; S.settings.pinSalt = pinSalt;
+    S.gc.token = token; S.gc.tokenExp = tokenExp;
     flushSave(); applyTheme(); go('home'); toast('Backup restored');
   } catch { toast('That file is not a SemTrack backup'); }
 });
@@ -1759,7 +2071,7 @@ document.addEventListener('visibilitychange', () => {
   if (updateReady) { applyUpdate(); return; }
   if (S.settings.pinHash && hiddenAt && Date.now() - hiddenAt > 60000) { showLock(); return; }
   if (!$('#app').hidden && !sheetOpen()) render();
-  tick(); checkReminders();
+  tick(); checkReminders(); gcAutoSync();
 });
 window.addEventListener('pagehide', flushSave);
 
@@ -1788,8 +2100,12 @@ async function boot() {
   applyTheme();
   setupUpdates();
   navigator.storage?.persist?.().catch(() => {});
+  const gcReturn = gcHandleRedirect();
   if (S.settings.pinHash) showLock(); else start();
   hideSplash();
+  if (gcReturn === 'ok') { UI.view = 'tasks'; if (!$('#app').hidden) render(); gcSync({ manual: true }); }
+  else if (gcReturn === 'error') setTimeout(() => { if (!$('#app').hidden) gcSheet(); }, 1200);
+  else gcAutoSync();
 }
 // Safety net: never leave the splash up if something goes wrong while loading.
 setTimeout(() => $('#splash')?.remove(), 5000);
