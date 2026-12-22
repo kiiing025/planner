@@ -221,4 +221,77 @@ p+p{margin-top:8px}
 .ms.done .label{color:var(--muted);text-decoration:line-through}
 .note-snip{font-size:14px;color:var(--muted);margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 
+/* ================= animations ================= */
+/* View entrance: cards rise in one after another */
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+#view.enter>*{animation:rise .42s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0) * 45ms)}
+@keyframes titlein{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+.title-in{animation:titlein .35s cubic-bezier(.2,.8,.2,1) both}
+
+/* Progress bars fill up */
+.bar i{transform-origin:left center}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+#view.enter .bar i{animation:grow .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0) * 45ms + .15s)}
+
+/* Living hero card + flickering streak flame */
+.hero{background:linear-gradient(120deg,#4f46e5,#7c3aed,#6366f1,#4f46e5);background-size:300% 300%;animation:hue 12s ease-in-out infinite}
+#view.enter>.hero{animation:rise .42s cubic-bezier(.2,.8,.2,1) backwards,hue 12s ease-in-out infinite}
+@keyframes hue{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.flame{display:inline-block;transform-origin:50% 90%;animation:flicker 1.8s ease-in-out infinite}
+@keyframes flicker{0%,100%{transform:rotate(-5deg) scale(1)}50%{transform:rotate(5deg) scale(1.15)}}
+
+/* Overdue alert icon wiggles once */
+@keyframes wiggle{20%{transform:rotate(-14deg)}40%{transform:rotate(11deg)}60%{transform:rotate(-7deg)}80%{transform:rotate(4deg)}}
+#view.enter .alert:not(.warn):not(.info) .ico{animation:wiggle .7s .5s}
+
+/* Empty-state icons float */
+@keyframes float{50%{transform:translateY(-7px)}}
+.empty .e-ico{animation:float 3.2s ease-in-out infinite}
+
+/* Tap feedback */
+.btn,.chip,.check,.fab,.row-btn,.seg button,.icon-btn,.x,.card[data-act],.cls,.subj,.item{transition:transform .14s ease,background-color .2s,color .2s,box-shadow .2s}
+.btn:active,.chip:active,.seg button:active,.icon-btn:active,.x:active{transform:scale(.95)}
+.card[data-act]:active,.cls:active,.subj:active,.row-btn:active{transform:scale(.985)}
+.check:active{transform:scale(.82)}
+.tabs svg{transition:transform .15s ease}
+.tabs button:active svg{transform:scale(.85)}
+@keyframes tabpop{0%{transform:scale(.7) translateY(3px)}60%{transform:scale(1.15)}100%{transform:none}}
+.tabs button.on svg{animation:tabpop .45s cubic-bezier(.3,1.4,.5,1)}
+
+/* Floating + button */
+@keyframes fabin{from{transform:scale(0) rotate(-90deg)}to{transform:none}}
+.fab{animation:fabin .4s cubic-bezier(.3,1.5,.5,1) backwards;transition:transform .15s ease}
+.fab:active{transform:scale(.88) rotate(90deg)}
+
+/* Completing a task / milestone */
+@keyframes pop{0%{transform:scale(1)}35%{transform:scale(1.35)}70%{transform:scale(.92)}100%{transform:scale(1)}}
+.check.pop{animation:pop .45s cubic-bezier(.3,1.4,.5,1)}
+@keyframes tick{from{transform:translateY(-1px) rotate(45deg) scale(0)}to{transform:translateY(-1px) rotate(45deg) scale(1)}}
+.check.pop::after{animation:tick .3s .05s cubic-bezier(.3,1.6,.5,1) both}
+.item.completing .title,.ms.completing .label{text-decoration:line-through;color:var(--muted)}
+@keyframes fadeaway{to{opacity:.45;transform:translateX(10px)}}
+.item.completing{animation:fadeaway .4s .1s ease forwards}
+
+/* Sparks + confetti (created by app.js) */
+.spark{position:fixed;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;pointer-events:none;z-index:60;animation:spark .65s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes spark{to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
+.confetti{position:fixed;top:-24px;z-index:60;pointer-events:none;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{transform:translate(var(--x),112vh) rotate(var(--r))}}
+
+/* Focus timer breathes while running */
+@keyframes breathe{50%{transform:scale(1.035)}}
+.timer.running .t b{animation:breathe 2.4s ease-in-out infinite}
+@keyframes glow{50%{opacity:.55}}
+.timer.running .prog{animation:glow 2.4s ease-in-out infinite}
+
+/* Toast, lock screen, sheet content */
+.toast.show{animation:toastpop .35s cubic-bezier(.3,1.5,.5,1)}
+@keyframes toastpop{from{transform:translate(-50%,16px) scale(.9)}to{transform:translate(-50%,0) scale(1)}}
+.lock-logo{animation:rise .5s cubic-bezier(.2,.8,.2,1) both,float 3.2s 1s ease-in-out infinite}
+.sheet.open .sheet-body>*{animation:rise .35s cubic-bezier(.2,.8,.2,1) backwards}
+.sheet.open .sheet-body>*:nth-child(2){animation-delay:.03s}
+.sheet.open .sheet-body>*:nth-child(3){animation-delay:.06s}
+.sheet.open .sheet-body>*:nth-child(4){animation-delay:.09s}
+.sheet.open .sheet-body>*:nth-child(n+5){animation-delay:.12s}
+
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

@@ -332,8 +332,61 @@ async function shareOrDownload(filename, text, mime, preferShare) {
 const TITLES = { home: 'Today', tasks: 'Tasks', schedule: 'Schedule', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
 const SUBPAGES = ['notes', 'focus', 'settings', 'backup', 'about'];
 
-function render() {
+// ---------- motion ----------
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const motionOK = () => !reduceMotion.matches;
+function animateView() {
+  const v = $('#view');
+  [...v.children].forEach((el, i) => el.style.setProperty('--i', Math.min(i, 12)));
+  v.classList.add('enter');
+  const t = $('#title');
+  t.classList.remove('title-in'); void t.offsetWidth; t.classList.add('title-in');
+  countUp(v);
+}
+function countUp(root) {
+  root.querySelectorAll('.count').forEach(el => {
+    const m = el.textContent.trim().match(/^(\d+(?:\.\d+)?)(.*)$/);
+    if (!m) return;
+    const target = parseFloat(m[1]), dec = (m[1].split('.')[1] || '').length, suffix = m[2];
+    if (!target) return;
+    const t0 = performance.now(), dur = 800;
+    const step = now => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = (target * e).toFixed(dec) + suffix;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+function burst(el, color) {
+  if (!motionOK() || !el) return;
+  const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  for (let i = 0; i < 12; i++) {
+    const p = document.createElement('i');
+    const a = (i / 12) * Math.PI * 2 + Math.random() * 0.3, d = 24 + Math.random() * 18;
+    p.className = 'spark';
+    p.style.cssText = `left:${cx}px;top:${cy}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;background:${color}`;
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 700);
+  }
+}
+function confetti() {
+  if (!motionOK()) return;
+  const colors = ['#4f46e5', '#7c3aed', '#e11d48', '#059669', '#d97706', '#2563eb', '#db2777'];
+  for (let i = 0; i < 70; i++) {
+    const p = document.createElement('i');
+    p.className = 'confetti';
+    p.style.cssText = `left:${Math.random() * 100}vw;background:${colors[i % colors.length]};--x:${(Math.random() - 0.5) * 180}px;--r:${Math.random() * 900 - 450}deg;animation-duration:${1.8 + Math.random() * 1.5}s;animation-delay:${Math.random() * 0.35}s;width:${6 + Math.random() * 6}px;height:${8 + Math.random() * 9}px`;
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 4000);
+  }
+}
+// iOS Safari only shows :active press styles when a touch listener exists
+document.addEventListener('touchstart', () => {}, { passive: true });
+
+function render(opts = {}) {
   const v = UI.view;
+  $('#view').classList.remove('enter');
   $('#title').textContent = TITLES[v];
   $('#subtitle').textContent = v === 'home'
     ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -341,13 +394,14 @@ function render() {
   $('#subtitle').hidden = v !== 'home';
   $('#back').hidden = !SUBPAGES.includes(v);
   $('#view').innerHTML = VIEWS[v]();
+  if (opts.anim && motionOK()) animateView();
   const tab = SUBPAGES.includes(v) ? 'more' : v;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
   $('#fab').hidden = !['home', 'tasks', 'schedule', 'notes'].includes(v) && !(v === 'progress' && UI.progTab === 'grades');
   if (v === 'backup') fillStorageEstimate();
   updateBadge();
 }
-function go(v) { UI.view = v; render(); window.scrollTo(0, 0); }
+function go(v) { UI.view = v; render({ anim: true }); window.scrollTo(0, 0); }
 
 // ----- Home -----
 function viewHome() {
@@ -362,7 +416,7 @@ function viewHome() {
   let html = `<div class="card hero">
       <h2>${greet}! 👋</h2>
       <p class="muted small">${pending.length ? `You have ${plural(pending.length, 'pending task')}.` : 'No pending tasks. Nice work!'}</p>
-      <div class="streak">🔥 ${st.cur ? `${plural(st.cur, 'day')} streak${st.today ? '' : ' · study today to keep it!'}` : 'No streak yet · finish a task or focus session to start one'}</div>
+      <div class="streak"><span class="${st.cur ? 'flame' : ''}">🔥</span> ${st.cur ? `${plural(st.cur, 'day')} streak${st.today ? '' : ' · study today to keep it!'}` : 'No streak yet · finish a task or focus session to start one'}</div>
     </div>`;
 
   if (overdue.length) html += `<div class="card alert" data-act="go" data-go="tasks"><span class="ico">⚠️</span><div class="grow"><b class="danger">${plural(overdue.length, 'overdue task')}</b><div class="small muted">Tap to catch up</div></div><span class="chev">›</span></div>`;
@@ -387,9 +441,9 @@ function viewHome() {
 
   // week stats
   html += `<div class="sec">This week</div><div class="stats">
-    <div class="stat"><b>${wk.done}</b><span>tasks done</span></div>
+    <div class="stat"><b class="count">${wk.done}</b><span>tasks done</span></div>
     <div class="stat"><b>${fmtMin(wk.minutes)}</b><span>focus time</span></div>
-    <div class="stat"><b>${wk.onTimePct == null ? '—' : wk.onTimePct + '%'}</b><span>on time</span></div>
+    <div class="stat"><b class="count">${wk.onTimePct == null ? '—' : wk.onTimePct + '%'}</b><span>on time</span></div>
   </div>`;
 
   // subjects
@@ -883,7 +937,7 @@ function viewCapstone() {
   const pendingTasks = cs ? S.tasks.filter(t => t.subjectId === cs.id && !t.done).length : 0;
   return `<div class="card" style="--c:${cs?.color || 'var(--accent)'}">
       <div class="row"><span class="tag">${esc(cs?.code || 'Capstone')}</span><span class="grow small muted ellip">${esc(cs?.name || 'Capstone project')}</span></div>
-      <div class="big">${pct}%</div>
+      <div class="big count">${pct}%</div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <p class="small muted" style="margin-top:8px">${done} of ${plural(S.capstone.length, 'milestone')} done${cs ? ` · <button class="link" data-act="subj-tasks" data-id="${cs.id}">${plural(pendingTasks, 'pending task')}</button>` : ''}</p>
     </div>
@@ -922,11 +976,11 @@ function viewReport() {
   const endShown = new Date(w.end - 1);
   return `<p class="hint">Week of ${fmtDate(w.start)} – ${fmtDate(endShown)} · ▲▼ = change from last week</p>
     <div class="stats">
-      <div class="stat"><b>${w.done}</b><span>tasks done</span>${delta(w.done, lw.done)}</div>
+      <div class="stat"><b class="count">${w.done}</b><span>tasks done</span>${delta(w.done, lw.done)}</div>
       <div class="stat"><b>${fmtMin(w.minutes)}</b><span>focus time</span>${delta(w.minutes, lw.minutes, fmtMin)}</div>
-      <div class="stat"><b>${w.onTimePct == null ? '—' : w.onTimePct + '%'}</b><span>on time</span></div>
+      <div class="stat"><b class="count">${w.onTimePct == null ? '—' : w.onTimePct + '%'}</b><span>on time</span></div>
     </div>
-    <div class="card"><h3>Streak</h3><div class="row"><div class="grow"><div class="big" style="margin:0">🔥 ${st.cur}</div><div class="small muted">current ${st.cur === 1 ? 'day' : 'days'}</div></div><div class="grow"><div class="big" style="margin:0">🏆 ${st.best}</div><div class="small muted">best streak</div></div></div></div>
+    <div class="card"><h3>Streak</h3><div class="row"><div class="grow"><div class="big" style="margin:0"><span class="${st.cur ? 'flame' : ''}">🔥</span> <span class="count">${st.cur}</span></div><div class="small muted">current ${st.cur === 1 ? 'day' : 'days'}</div></div><div class="grow"><div class="big" style="margin:0">🏆 <span class="count">${st.best}</span></div><div class="small muted">best streak</div></div></div></div>
     <div class="card"><h3>Focus · last 7 days</h3>
       <div class="chart">${days.map(x => `<div class="col ${x.today ? 'today' : ''}"><em>${x.minutes ? fmtMin(x.minutes) : ''}</em><i style="height:${(x.minutes / maxM) * 100}%"></i><span>${x.today ? 'Today' : DAYS[x.d.getDay()]}</span></div>`).join('')}</div>
       <p class="small muted" style="margin-top:10px">Tasks completed: ${days.map(x => x.tasks).reduce((a, b) => a + b, 0)} in the last 7 days</p>
@@ -1049,7 +1103,7 @@ function viewFocus() {
   const elapsed = T.dur - timerLeft();
   return `<div class="seg">${[['focus', `Focus ${S.settings.focusMin}m`], ['break', `Break ${S.settings.breakMin}m`]].map(([k, l]) => `<button class="${T.mode === k ? 'on' : ''}" data-act="timer-mode" data-v="${k}">${l}</button>`).join('')}</div>
     <label class="field"><span>Studying</span><select data-change="timer-subj" ${T.running ? 'disabled' : ''}>${subjectOptions(T.subjectId)}</select></label>
-    <div class="timer" style="--c:${color}">
+    <div class="timer ${T.running ? 'running' : ''}" style="--c:${color}">
       <svg viewBox="0 0 240 240"><circle class="track" cx="120" cy="120" r="${R}"/><circle id="tm-ring" class="prog" cx="120" cy="120" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC * (1 - timerLeft() / T.dur)}"/></svg>
       <div class="t"><b id="tm-time">${fmtTimer(timerLeft())}</b><span>${T.mode === 'break' ? 'Break' : T.running ? 'Focusing' : elapsed > 1000 ? 'Paused' : 'Ready'}</span></div>
     </div>
@@ -1079,6 +1133,7 @@ function timerComplete() {
   if (T.mode === 'focus') {
     const minutes = Math.round(T.dur / 60000);
     S.sessions.push({ id: uid(), subjectId: T.subjectId, minutes, at: Date.now() });
+    confetti();
     notify('Focus session done! 🎉', `${minutes} min of ${codeOf(T.subjectId)}. Time for a ${S.settings.breakMin}-minute break.`).then(ok => { if (!ok) toast(`🎉 ${minutes} min logged. Take a break!`); });
     T.mode = 'break';
   } else {
@@ -1298,8 +1353,16 @@ const ACT = {
     if (!t) return;
     t.done = !t.done;
     t.doneAt = t.done ? Date.now() : null;
-    save(); render();
-    if (t.done) toast('Nice! Task completed ✓');
+    save();
+    if (!t.done) { render(); return; }
+    const allDone = !S.tasks.some(x => !x.done);
+    toast(allDone ? 'All tasks done! 🎉' : 'Nice! Task completed ✓');
+    if (!motionOK()) { render(); return; }
+    el.classList.add('on', 'pop');
+    el.closest('.item')?.classList.add('completing');
+    burst(el, colorOf(t.subjectId));
+    if (allDone) confetti();
+    setTimeout(() => { if (!sheetOpen()) render(); }, 520);
   },
   'edit-task': el => { const t = task(el.dataset.id); if (t) taskForm(t); },
   'del-task': el => {
@@ -1312,11 +1375,11 @@ const ACT = {
     if (!t?.due) return;
     shareOrDownload(`${codeOf(t.subjectId)}-${t.title}`.replace(/[^\w-]+/g, '_').slice(0, 50) + '.ics', icsFor(t), 'text/calendar', false);
   },
-  'task-filter': el => { UI.taskFilter = el.dataset.v; render(); },
-  'task-subj': el => { UI.taskSubject = el.dataset.v; render(); },
+  'task-filter': el => { UI.taskFilter = el.dataset.v; render({ anim: true }); },
+  'task-subj': el => { UI.taskSubject = el.dataset.v; render({ anim: true }); },
   'subj-tasks': el => { UI.taskSubject = el.dataset.id; UI.taskFilter = 'pending'; go('tasks'); },
 
-  'sched-mode': el => { UI.schedMode = el.dataset.v; render(); },
+  'sched-mode': el => { UI.schedMode = el.dataset.v; render({ anim: true }); },
   'att-open': () => { UI.schedMode = 'attend'; go('schedule'); },
   'att-add': el => { const go2 = () => attendanceForm(el.dataset.id, el.dataset.type); if (sheetOpen()) { closeSheet(); setTimeout(go2, 280); } else go2(); },
   'att-detail': el => attendanceDetail(el.dataset.id),
@@ -1333,7 +1396,7 @@ const ACT = {
     save(); closeSheet(); render();
   },
 
-  'prog-tab': el => { UI.progTab = el.dataset.v; render(); },
+  'prog-tab': el => { UI.progTab = el.dataset.v; render({ anim: true }); },
   'cap-open': () => { UI.progTab = 'capstone'; go('progress'); },
   'grade-detail': el => gradeDetail(el.dataset.id),
   'add-grade': el => { closeSheet(); setTimeout(() => gradeForm(el.dataset.id), 280); },
@@ -1347,8 +1410,15 @@ const ACT = {
   'ms-toggle': el => {
     const m = S.capstone.find(x => x.id === el.dataset.id);
     m.done = !m.done; m.doneAt = m.done ? Date.now() : null;
-    save(); render();
-    if (m.done) toast('Milestone reached! 🎯');
+    save();
+    if (!m.done || !motionOK()) { render(); if (m.done) toast('Milestone reached! 🎯'); return; }
+    const allDone = S.capstone.every(x => x.done);
+    toast(allDone ? 'Capstone milestones complete! 🎓' : 'Milestone reached! 🎯');
+    el.classList.add('on', 'pop');
+    el.closest('.ms')?.classList.add('completing');
+    burst(el, capstoneSubject()?.color || '#4f46e5');
+    if (allDone) confetti();
+    setTimeout(render, 520);
   },
   'ms-del': el => {
     const m = S.capstone.find(x => x.id === el.dataset.id);
@@ -1357,7 +1427,7 @@ const ACT = {
     save(); render();
   },
 
-  'note-subj': el => { UI.notesSubject = el.dataset.v; render(); },
+  'note-subj': el => { UI.notesSubject = el.dataset.v; render({ anim: true }); },
   'edit-note': el => { const n = S.notes.find(x => x.id === el.dataset.id); if (n) noteForm(n); },
   'del-note': el => {
     if (!confirm('Delete this note and its photos?')) return;
@@ -1554,7 +1624,7 @@ let started = false;
 function start() {
   $('#lock').hidden = true;
   $('#app').hidden = false;
-  render();
+  render({ anim: true });
   checkReminders();
   if (!started) {
     started = true;
