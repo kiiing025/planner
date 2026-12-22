@@ -1576,7 +1576,7 @@ async function gcSync({ manual = false } = {}) {
   } catch (e) {
     if (e.code === 'auth') { S.gc.token = null; S.gc.err = null; if (manual && !gcSignedInNow) { gcBusy = false; gcSignIn(); return; } }
     else if (e.code === 'network') S.gc.err = "Couldn't reach Google. Check your internet and try again.";
-    else if (e.code === 'forbidden') S.gc.err = `Google refused access${e.msg ? ` ("${e.msg}")` : ''}. USTP may have turned off Classroom access for outside apps. If so, only USTP's IT office can allow it.`;
+    else if (e.code === 'forbidden') S.gc.err = `Google refused access${e.msg ? ` ("${e.msg}")` : ''}. Make sure you signed in with the same Google account you use for Classroom, that it's on the test-user list in Google Cloud, and that you ticked every permission box. Then tap Sync now again.`;
     else S.gc.err = `Classroom sync failed${e.status ? ` (error ${e.status})` : ''}${e.msg ? ': ' + e.msg : ''}.`;
     save();
     if (manual && S.gc.err) toast('⚠️ ' + S.gc.err);
