@@ -299,6 +299,7 @@ function closeSheet() {
   document.body.classList.remove('sheet-open');
   clearTimeout(sheetClearTimer);
   sheetClearTimer = setTimeout(() => { if (!root.classList.contains('open')) root.innerHTML = ''; }, 280);
+  if (updateReady) setTimeout(applyUpdate, 320);
 }
 const sheetOpen = () => $('#sheet').classList.contains('open');
 
@@ -1609,10 +1610,35 @@ $('#forgot-pin').addEventListener('click', async () => {
   location.reload();
 });
 
+// ---------- app updates ----------
+// iPhone keeps Home Screen apps paused instead of closing them, so check for a new
+// version every time the app comes back to the screen, and switch to it automatically.
+let swReg = null, updateReady = false;
+function setupUpdates() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  let hasController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then(r => { swReg = r; r.update().catch(() => {}); })
+    .catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hasController) { hasController = true; return; } // first install, nothing to refresh
+    updateReady = true;
+    applyUpdate();
+  });
+}
+function applyUpdate() {
+  if (!updateReady) return;
+  if (document.body.classList.contains('sheet-open')) return; // don't interrupt a form; it runs again when the form closes
+  flushSave();
+  setTimeout(() => location.reload(), 150);
+}
+
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (!S) return;
   if (document.hidden) { hiddenAt = Date.now(); flushSave(); return; }
+  swReg?.update().catch(() => {});
+  if (updateReady) { applyUpdate(); return; }
   if (S.settings.pinHash && hiddenAt && Date.now() - hiddenAt > 60000) { showLock(); return; }
   if (!$('#app').hidden && !sheetOpen()) render();
   tick(); checkReminders();
@@ -1642,7 +1668,7 @@ async function boot() {
   if (!S) { S = defaultState(); try { await DB.set('state', S); } catch (e) { console.error(e); } }
   migrate(S);
   applyTheme();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  setupUpdates();
   navigator.storage?.persist?.().catch(() => {});
   if (S.settings.pinHash) showLock(); else start();
 }

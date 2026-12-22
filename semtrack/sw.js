@@ -1,7 +1,7 @@
 /* SemTrack service worker: keeps the app working offline.
    It only caches the app's own files. Your data lives in IndexedDB, never here.
-   When you change any app file, bump CACHE (e.g. semtrack-v2) so phones pick up the update. */
-const CACHE = 'semtrack-v2';
+   When you change any app file, bump CACHE (e.g. semtrack-v4) so phones pick up the update. */
+const CACHE = 'semtrack-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -14,7 +14,8 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's web cache so a new version never stores old files
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -32,7 +33,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(
     caches.open(CACHE).then(async cache => {
       const cached = await cache.match(req, { ignoreSearch: true });
-      const network = fetch(req)
+      const network = fetch(req, { cache: 'no-cache' })
         .then(res => { if (res && res.ok) cache.put(req, res.clone()); return res; })
         .catch(() => null);
       if (cached) { e.waitUntil(network); return cached; }
