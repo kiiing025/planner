@@ -99,7 +99,7 @@ function defaultState() {
     'Proposal defense', 'Revisions & approval'];
   return {
     v: 1, createdAt: Date.now(), subjects, components,
-    tasks: [], classes: [], notes: [], grades: [], sessions: [], attendance: [],
+    tasks: [], classes: [], notes: [], grades: [], sessions: [], attendance: [], links: [],
     capstone: milestones.map(label => ({ id: uid(), label, done: false, doneAt: null })),
     notified: {}, timer: null, formula: {}, targets: {},
     gc: { clientId: '', token: null, tokenExp: 0, map: {}, courses: {}, lastSync: null, inbox: [], seenAnn: {}, err: null },
@@ -138,7 +138,7 @@ let saveTimer = null;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 250); }
 function flushSave() { clearTimeout(saveTimer); if (S) DB.set('state', S).catch(e => { console.error(e); toast('⚠️ Could not save. Storage may be full.'); }); }
 
-const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'today', progTab: 'grades', notesSubject: '' };
+const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'today', progTab: 'grades', notesSubject: '', resSubject: '' };
 
 // ---------- lookups ----------
 const subj = id => S.subjects.find(s => s.id === id);
@@ -364,8 +364,8 @@ async function shareOrDownload(filename, text, mime, preferShare) {
 }
 
 // ---------- rendering ----------
-const TITLES = { home: 'Today', tasks: 'Tasks', schedule: 'Schedule', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
-const SUBPAGES = ['notes', 'focus', 'settings', 'backup', 'about'];
+const TITLES = { resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Schedule', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
+const SUBPAGES = ['notes', 'focus', 'resources', 'settings', 'backup', 'about'];
 
 // ---------- motion ----------
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1104,6 +1104,7 @@ function viewMore() {
   const items = [
     ['notes', '📝', 'Notes', `${plural(S.notes.length, 'note')} · class notes & whiteboard photos`],
     ['focus', '⏱️', 'Focus timer', 'Pomodoro study sessions'],
+    ['resources', '📚', 'Study resources', 'Free books, courses & videos per subject'],
     ['settings', '⚙️', 'Settings', 'Subjects, grading, PIN lock, theme'],
     ['gc', '🏫', 'Google Classroom', S.gc.clientId ? gcStatus() : 'Import assignments automatically'],
     ['backup', '💾', 'Backup & restore', lb ? 'Last backup ' + fmtDate(new Date(lb)) : 'No backup yet'],
@@ -1111,6 +1112,84 @@ function viewMore() {
   ];
   return `<div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" ${v === 'gc' ? 'data-act="gc-open"' : `data-act="go" data-go="${v}"`}><span class="ico">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>
     <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION} · works offline</p>`;
+}
+
+// ----- Study resources -----
+// Free and legal only. Every link was checked when it was added (December 2026).
+const RES_ICONS = { book: '📗', course: '🎓', site: '🌐', video: '🎥', tool: '🛠️', link: '🔗' };
+const RESOURCES = {
+  s322: [
+    ['book', 'Eloquent JavaScript', 'Full book by Marijn Haverbeke, free online', 'https://eloquentjavascript.net/'],
+    ['book', 'Automate the Boring Stuff with Python', 'Full book by Al Sweigart. Scripting by example', 'https://automatetheboringstuff.com/'],
+    ['book', 'Think Python', 'Full book by Allen Downey, free online', 'https://allendowney.github.io/ThinkPython/'],
+    ['course', 'Full Stack Open', 'University of Helsinki: REST APIs, Node.js, JSON, databases', 'https://fullstackopen.com/en/'],
+    ['course', 'Back End Development and APIs', 'freeCodeCamp course with a free certificate', 'https://www.freecodecamp.org/learn/back-end-development-and-apis/'],
+    ['site', 'MDN: HTTP', 'How web requests and responses work', 'https://developer.mozilla.org/en-US/docs/Web/HTTP'],
+    ['site', 'MDN: Using Fetch', 'Calling APIs and handling JSON in JavaScript', 'https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch'],
+    ['site', 'OWASP Top 10', 'The most important web security risks', 'https://owasp.org/www-project-top-ten/'],
+  ],
+  s323: [
+    ['course', 'Android Basics with Compose', "Google's free Android course (Kotlin)", 'https://developer.android.com/courses/android-basics-compose/course'],
+    ['course', 'Flutter documentation', 'Official guides and codelabs', 'https://docs.flutter.dev/'],
+    ['course', 'CS50 Web Programming', 'Harvard, free: Python, JavaScript, Django', 'https://cs50.harvard.edu/web/'],
+    ['course', 'Machine Learning Crash Course', 'Google, free', 'https://developers.google.com/machine-learning/crash-course'],
+    ['course', 'Elements of AI', 'University of Helsinki, beginner-friendly', 'https://www.elementsofai.com/'],
+    ['course', 'Hugging Face courses', 'AI, LLMs and agents, free', 'https://huggingface.co/learn'],
+  ],
+  s321: [
+    ['book', 'Social Science Research (Bhattacherjee)', 'Free open textbook on research methods', 'https://digitalcommons.usf.edu/oa_textbooks/3/'],
+    ['book', 'SWEBOK Guide', 'IEEE guide to software engineering', 'https://www.computer.org/education/bodies-of-knowledge/software-engineering'],
+    ['site', 'ISO/IEC 25010 quality model', 'Common basis for evaluating capstone systems', 'https://iso25000.com/index.php/en/iso-25000-standards/iso-25010'],
+    ['site', 'Purdue OWL: APA style', 'Formatting and citation guide', 'https://owl.purdue.edu/owl/research_and_citation/apa_style/apa_formatting_and_style_guide/general_format.html'],
+    ['tool', 'Zotero', 'Free reference manager that formats citations for you', 'https://www.zotero.org/'],
+    ['site', 'The Scrum Guide', 'If your team works in sprints', 'https://scrumguides.org/'],
+  ],
+  s325: [
+    ['course', 'Cisco Networking Academy', 'The official ENSA course (through your class)', 'https://www.netacad.com/'],
+    ['tool', 'Cisco Packet Tracer', 'Free network simulator with a NetAcad account', 'https://www.netacad.com/cisco-packet-tracer'],
+    ['video', "Jeremy's IT Lab (YouTube)", 'Free full CCNA video course', 'https://www.youtube.com/@JeremysITLab'],
+    ['site', "Jeremy's IT Lab: CCNA resources", 'Free Packet Tracer labs and flashcards', 'https://www.jeremysitlab.com/ccna-resources/'],
+    ['site', 'Practical Networking', 'Clear explanations of subnetting and routing', 'https://www.practicalnetworking.net/'],
+    ['course', 'Cisco DevNet Learning Labs', 'Network automation: REST APIs, JSON/YAML, Ansible', 'https://developer.cisco.com/learning/'],
+  ],
+};
+function resRow(icon, title, desc, url, del) {
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { }
+  return `<div class="res"><a class="res-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">
+      <span class="ico">${icon}</span><span class="grow"><b>${esc(title)}</b><small>${esc(desc || host)}</small></span><span class="ext">↗</span></a>
+      ${del ? `<button type="button" class="x" data-act="res-del" data-id="${del}" aria-label="Remove link">✕</button>` : ''}</div>`;
+}
+function viewResources() {
+  const sf = UI.resSubject;
+  const chips = `<div class="hchips"><button class="chip ${!sf ? 'on' : ''}" data-act="res-subj" data-v="">All</button>${S.subjects.map(s => `<button class="chip ${sf === s.id ? 'on' : ''}" style="--c:${s.color}" data-act="res-subj" data-v="${s.id}">${esc(s.code)}</button>`).join('')}</div>`;
+  const cards = S.subjects.filter(s => !sf || s.id === sf).map(s => {
+    const built = (RESOURCES[s.id] || []).map(([k, t, d, u]) => resRow(RES_ICONS[k], t, d, u));
+    const mine = (S.links || []).filter(l => l.subjectId === s.id).map(l => resRow(RES_ICONS.link, l.title, l.note, l.url, l.id));
+    return `<div class="card" style="--c:${s.color}">
+      <div class="row"><span class="tag">${esc(s.code)}</span><span class="grow small muted ellip">${esc(s.name)}</span></div>
+      ${built.join('') + mine.join('') || '<p class="small muted" style="margin-top:8px">No links yet.</p>'}
+      <button type="button" class="btn small" data-act="res-add" data-id="${s.id}" style="margin-top:10px">+ Add your own link</button>
+    </div>`;
+  }).join('');
+  return chips + `<p class="hint">Everything here is free and legal. Links open in Safari and need internet. Avoid sites offering “free PDFs” of paid books: they're pirated and often carry malware.</p>` + cards;
+}
+function linkForm(sid) {
+  openSheet('Add a link', `
+    <label class="field"><span>Subject</span><select name="subjectId">${subjectOptions(sid)}</select></label>
+    <label class="field"><span>Title</span><input name="title" required maxlength="80" placeholder="e.g. Teacher's slides"></label>
+    <label class="field"><span>Link</span><input name="url" required inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…"></label>
+    <label class="field"><span>Note (optional)</span><input name="note" maxlength="100" placeholder="What it's for"></label>
+    <div class="actions"><button class="btn primary" type="submit">Save link</button></div>`, {
+    onSubmit: d => {
+      let url = d.url.trim();
+      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+      try { const u = new URL(url); if (!u.hostname.includes('.')) throw 0; } catch { toast('That link doesn’t look right'); return false; }
+      S.links = S.links || [];
+      S.links.push({ id: uid(), subjectId: d.subjectId, title: d.title.trim() || url, url, note: d.note.trim() });
+      save(); render(); toast('Link saved');
+    },
+  });
 }
 
 // ----- Notes -----
@@ -1394,7 +1473,7 @@ function viewAbout() {
     <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION}</p>`;
 }
 
-const VIEWS = { home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
+const VIEWS = { resources: viewResources, home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
 
 // ---------- Google Classroom sync ----------
 // Read-only. Your phone talks straight to Google: sign-in happens on Google's own page, and the
@@ -1834,6 +1913,9 @@ const ACT = {
   },
 
   'note-subj': el => { UI.notesSubject = el.dataset.v; render({ anim: true }); },
+  'res-subj': el => { UI.resSubject = el.dataset.v; render({ anim: true }); },
+  'res-add': el => linkForm(el.dataset.id),
+  'res-del': el => { if (!confirm('Remove this link?')) return; S.links = S.links.filter(l => l.id !== el.dataset.id); save(); render(); },
   'edit-note': el => { const n = S.notes.find(x => x.id === el.dataset.id); if (n) noteForm(n); },
   'del-note': el => {
     if (!confirm('Delete this note and its photos?')) return;
@@ -1894,6 +1976,7 @@ const ACT = {
     delete S.components[s.id];
     if (S.formula) delete S.formula[s.id];
     if (S.targets) delete S.targets[s.id];
+    S.links = (S.links || []).filter(keep);
     if (UI.taskSubject === s.id) UI.taskSubject = '';
     if (UI.notesSubject === s.id) UI.notesSubject = '';
     if (S.timer?.subjectId === s.id) S.timer.subjectId = S.subjects[0]?.id || '';

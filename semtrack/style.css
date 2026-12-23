@@ -325,6 +325,16 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .ann{margin:0 0 12px;padding:12px;border-radius:14px;background:var(--bg);border-left:4px solid var(--c,var(--accent))}
 .ann-text{margin:8px 0 10px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:9.5em;overflow:auto}
 
+/* ================= study resources ================= */
+.res{display:flex;align-items:center;gap:6px}
+.res+.res{border-top:1px solid var(--line)}
+.res-link{flex:1;display:flex;align-items:center;gap:12px;min-width:0;padding:11px 0;color:var(--text);text-decoration:none}
+.res-link .grow{min-width:0}
+.res-link b{display:block;font-weight:600}
+.res-link small{display:block;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res-link .ext{color:var(--muted);font-size:15px}
+.res-link:active{opacity:.6}
+
 /* ================= splash screen ================= */
 .splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(150deg,#4f46e5,#7c3aed);color:#fff;transition:opacity .45s ease,visibility .45s}
 .splash img{width:104px;height:104px;border-radius:24px;box-shadow:0 12px 32px rgba(20,10,60,.35);animation:splashpop .65s cubic-bezier(.3,1.5,.5,1) both}
