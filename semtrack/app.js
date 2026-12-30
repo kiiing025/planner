@@ -454,32 +454,41 @@ function go(v, track = true) {
 }
 
 // ----- Home -----
+// Everything on Today that needs action, as rows of one card (empty → no card at all).
+function attentionRows(now, pending) {
+  const rows = [];
+  const overdue = pending.filter(t => t.due && parseLocal(t.due) < now);
+  const soon = pending.filter(t => { if (!t.due) return false; const d = parseLocal(t.due); return d >= now && d - now < DAY_MS; }).sort(byDue);
+  if (overdue.length) rows.push(['danger', '⚠️', `${plural(overdue.length, 'overdue task')}`, 'Tap to catch up', 'data-act="go" data-go="tasks"']);
+  if (soon.length) rows.push(['warn', '⏰', `${plural(soon.length, 'task')} due within 24 hours`, soon.map(t => t.title).join(', '), 'data-act="go" data-go="tasks"']);
+  const nd = capNextDate();
+  if (nd) {
+    const d = parseLocal(nd.date), days = dayDiff(d, now);
+    if (days <= 30) rows.push([days <= 3 ? 'warn' : 'info', '🎓', `${nd.label} ${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days'}`, `${fmtLong(d)} · ${fmtClock(d)}${nd.place ? ' · ' + nd.place : ''}`, 'data-act="cap-open"']);
+  }
+  if (S.gc.inbox.length) rows.push(['info', '📢', plural(S.gc.inbox.length, 'Classroom announcement'), S.gc.inbox.map(a => codeOf(a.sid)).filter((v, i, x) => x.indexOf(v) === i).join(', ') + ' · tap to review', 'data-act="gc-inbox"']);
+  const attWarn = S.subjects.map(s => ({ s, st: attendanceStats(s.id) })).filter(x => ['over', 'edge', 'warn'].includes(x.st.status));
+  if (attWarn.length) rows.push([attWarn.some(x => x.st.status !== 'warn') ? 'danger' : 'warn', '📋', 'Attendance warning', attWarn.map(x => `${x.s.code}: ${attendanceShort(x.st)}`).join(' · '), 'data-act="att-open"']);
+  const hasData = S.tasks.length + S.grades.length + S.notes.length > 0, lb = S.settings.lastBackup;
+  if (hasData && (lb ? Date.now() - lb > 14 * DAY_MS : Date.now() - S.createdAt > 7 * DAY_MS)) rows.push(['info', '💾', 'Back up your data', lb ? 'Last backup ' + fmtDate(new Date(lb)) : 'You have never made a backup', 'data-act="go" data-go="backup"']);
+  return rows;
+}
+
 function viewHome() {
   const now = new Date();
   const hr = now.getHours();
   const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const pending = S.tasks.filter(t => !t.done);
-  const overdue = pending.filter(t => t.due && parseLocal(t.due) < now);
-  const soon = pending.filter(t => { if (!t.due) return false; const d = parseLocal(t.due); return d >= now && d - now < DAY_MS; });
   const st = streaks();
-  const wk = weekStats(0);
   let html = `<div class="card hero">
       <h2>${greet}! 👋</h2>
       <p class="muted small">${pending.length ? `You have ${plural(pending.length, 'pending task')}.` : 'No pending tasks. Nice work!'}</p>
       <div class="streak"><span class="${st.cur ? 'flame' : ''}">🔥</span> ${st.cur ? `${plural(st.cur, 'day')} streak${st.today ? '' : ' · study today to keep it!'}` : 'No streak yet · finish a task or focus session to start one'}</div>
     </div>`;
 
-  if (overdue.length) html += `<div class="card alert" data-act="go" data-go="tasks"><span class="ico">⚠️</span><div class="grow"><b class="danger">${plural(overdue.length, 'overdue task')}</b><div class="small muted">Tap to catch up</div></div><span class="chev">›</span></div>`;
-  if (soon.length) html += `<div class="card alert warn" data-act="go" data-go="tasks"><span class="ico">⏰</span><div class="grow"><b>${plural(soon.length, 'task')} due within 24 hours</b><div class="small muted ellip">${esc(soon.sort(byDue).map(t => t.title).join(', '))}</div></div><span class="chev">›</span></div>`;
-  if (S.gc.inbox.length) html += `<div class="card alert info" data-act="gc-inbox"><span class="ico">📢</span><div class="grow"><b>${plural(S.gc.inbox.length, 'Classroom announcement')}</b><div class="small muted ellip">${esc(S.gc.inbox.map(a => codeOf(a.sid)).filter((v, i, a) => a.indexOf(v) === i).join(', '))} · tap to review</div></div><span class="chev">›</span></div>`;
-  const attWarn = S.subjects.map(s => ({ s, st: attendanceStats(s.id) })).filter(x => ['over', 'edge', 'warn'].includes(x.st.status));
-  if (attWarn.length) html += `<div class="card alert ${attWarn.some(x => x.st.status !== 'warn') ? '' : 'warn'}" data-act="att-open"><span class="ico">📋</span><div class="grow"><b>Attendance warning</b><div class="small muted ellip">${attWarn.map(x => `${esc(x.s.code)}: ${attendanceShort(x.st)}`).join(' · ')}</div></div><span class="chev">›</span></div>`;
-  const hasData = S.tasks.length + S.grades.length + S.notes.length > 0;
-  const lb = S.settings.lastBackup;
-  if (hasData && (lb ? Date.now() - lb > 14 * DAY_MS : Date.now() - S.createdAt > 7 * DAY_MS)) html += `<div class="card alert info" data-act="go" data-go="backup"><span class="ico">💾</span><div class="grow"><b>Back up your data</b><div class="small muted">${lb ? 'Last backup ' + fmtDate(new Date(lb)) : 'You have never made a backup'}</div></div><span class="chev">›</span></div>`;
-
-  const nextDate = capNextDate();
-  if (nextDate) html += countdownCard(nextDate, 'data-act="cap-open"');
+  const rows = attentionRows(now, pending);
+  if (rows.length) html += `<div class="card attn"><h3>Needs attention</h3>${rows.map(([lvl, ico, title, sub, act]) => `<button class="attn-row ${lvl}" ${act}>
+      <span class="attn-ico">${ico}</span><span class="grow"><b>${esc(title)}</b><small class="ellip">${esc(sub)}</small></span><span class="chev">›</span></button>`).join('')}</div>`;
 
   // today's classes
   const today = classesOn(now.getDay());
@@ -491,41 +500,13 @@ function viewHome() {
   const upcoming = pending.filter(t => t.due).sort(byDue).slice(0, 5);
   html += `<div class="card"><h3>Up next <button class="link" data-act="go" data-go="tasks">All tasks</button></h3>`;
   html += upcoming.length ? upcoming.map(taskItem).join('') : `<p class="small muted">Nothing due. Tap + to add a task.</p>`;
-  html += `</div>`;
+  html += `<button class="btn link small focus-link" data-act="go" data-go="focus">⏱️ Start a focus session</button></div>`;
 
-  // week stats
-  html += `<div class="sec">This week</div><div class="stats">
-    <div class="stat"><b class="count">${wk.done}</b><span>tasks done</span></div>
-    <div class="stat"><b>${fmtMin(wk.minutes)}</b><span>focus time</span></div>
-    <div class="stat"><b class="count">${wk.onTimePct == null ? '—' : wk.onTimePct + '%'}</b><span>on time</span></div>
-  </div>`;
-
-  // subjects
-  html += `<div class="card"><h3>Classes <button class="link" data-act="sched-open" data-v="classes">Open classes</button></h3>${S.subjects.map(s => {
-    const ts = S.tasks.filter(t => t.subjectId === s.id);
-    const d = ts.filter(t => t.done).length;
-    const pct = ts.length ? Math.round((d / ts.length) * 100) : 0;
-    const g = overallGrade(s.id);
-    return `<div class="subj" style="--c:${s.color}" data-act="class-open" data-id="${s.id}">
-      <div class="row"><span class="tag">${esc(s.code)}</span><span class="grow small ellip">${esc(s.name)}</span><b class="small ${g == null ? '' : gradeClass(g)}">${fmtGrade(g, true)}</b></div>
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      <div class="tiny muted" style="margin-top:4px">${ts.length ? `${d}/${ts.length} tasks done` : 'No tasks yet'}</div>
-    </div>`;
+  // classes: one row of chips (the Classes tab has the full cards)
+  if (S.subjects.length) html += `<div class="sec">Your classes</div><div class="chips cchips">${S.subjects.map(s => {
+    const n = S.tasks.filter(t => t.subjectId === s.id && !t.done).length;
+    return `<button class="chip cl" style="--c:${s.color}" data-act="class-open" data-id="${s.id}"><i></i>${esc(s.code)}${n ? `<span class="cl-n">${n}</span>` : ''}</button>`;
   }).join('')}</div>`;
-
-  // capstone mini
-  const cs = capstoneSubject();
-  const cdone = S.capstone.filter(m => m.done).length;
-  if (S.capstone.length) {
-    const next = S.capstone.find(m => !m.done);
-    html += `<div class="card" style="--c:${cs?.color || 'var(--accent)'}" data-act="cap-open">
-      <h3>Capstone progress <span class="link">${Math.round((cdone / S.capstone.length) * 100)}%</span></h3>
-      <div class="bar"><i style="width:${(cdone / S.capstone.length) * 100}%"></i></div>
-      <p class="small muted" style="margin-top:8px">${next ? 'Next: <b style="color:var(--text)">' + esc(next.label) + '</b>' : 'All milestones complete! 🎓'}</p>
-      <p class="tiny muted" style="margin-top:4px">${S.cap.chapters.filter(c => c.status === 'approved').length}/${plural(S.cap.chapters.length, 'chapter')} approved${(r => r ? ` · <span class="warn">${plural(r, 'revision')} to fix</span>` : '')(S.cap.chapters.reduce((a, c) => a + openRevs(c), 0))}</p>
-    </div>`;
-  }
-  html += `<button class="btn" data-act="go" data-go="focus">⏱️ Start a focus session</button>`;
   return html;
 }
 
@@ -1334,18 +1315,24 @@ function viewReport() {
 // ----- More -----
 function viewMore() {
   const lb = S.settings.lastBackup;
-  const items = [
-    ['notes', '📝', 'Notes', `${plural(S.notes.length, 'note')} · class notes & whiteboard photos`],
-    ['tools', '🧮', 'Networking tools', 'Subnet calculator, practice quiz & IT325 flashcards'],
-    ['focus', '⏱️', 'Focus timer', 'Pomodoro study sessions'],
-    ['resources', '📚', 'Study resources', 'Free books, courses & videos per subject'],
-    ['settings', '⚙️', 'Settings', 'Subjects, grading, PIN lock, theme'],
-    ['gc', '🏫', 'Google Classroom', S.gc.clientId ? gcStatus() : 'Import assignments automatically'],
-    ['backup', '💾', 'Backup & restore', lb ? 'Last backup ' + fmtDate(new Date(lb)) : 'No backup yet'],
-    ['about', '🔒', 'Privacy', 'Where your data is stored'],
+  const groups = [
+    ['Study', [
+      ['notes', '📝', 'Notes', `${plural(S.notes.length, 'note')} · class notes & whiteboard photos`],
+      ['focus', '⏱️', 'Focus timer', 'Pomodoro study sessions'],
+      ['resources', '📚', 'Study resources', 'Free books, courses & videos per subject'],
+      ['tools', '🧮', 'Networking tools', 'Subnet calculator, practice quiz & IT325 flashcards'],
+    ]],
+    ['Connected', [
+      ['gc', '🏫', 'Google Classroom', S.gc.clientId ? gcStatus() : 'Import assignments automatically'],
+    ]],
+    ['App', [
+      ['settings', '⚙️', 'Settings', 'Subjects, grading, PIN lock, theme'],
+      ['backup', '💾', 'Backup & restore', lb ? 'Last backup ' + fmtDate(new Date(lb)) : 'No backup yet'],
+      ['about', '🔒', 'Privacy', 'Where your data is stored'],
+    ]],
   ];
-  return `<div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" ${v === 'gc' ? 'data-act="gc-open"' : `data-act="go" data-go="${v}"`}><span class="ico">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>
-    <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION} · works offline</p>`;
+  return groups.map(([g, items]) => `<div class="sec">${g}</div><div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" ${v === 'gc' ? 'data-act="gc-open"' : `data-act="go" data-go="${v}"`}><span class="ico">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>`).join('') +
+    `<p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION} · works offline</p>`;
 }
 
 // ----- Class info cards -----

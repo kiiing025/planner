@@ -128,7 +128,8 @@ Imports assignments, quizzes and due dates from your Classroom classes as tasks,
 
 ## Features
 
-- **Home:** greeting, study streak, overdue and due-soon alerts, today's classes (NOW / NEXT), up-next tasks, weekly stats, per-subject progress, Capstone progress
+- **Today (Home):** greeting and study streak; one **Needs attention** card that appears only when something needs you (overdue, due within 24 hours, defense within 30 days, Classroom announcements, attendance warnings, backup reminder); today's classes (NOW / NEXT); up next with a focus-session link; and a row of class chips that open each class. Weekly stats live in Progress → Report.
+- **More:** grouped into Study (notes, focus timer, resources, networking tools), Connected (Google Classroom) and App (settings, backup, privacy).
 - **Tasks:** add, edit and complete tasks with subject, type, priority, due date and notes; grouped as Overdue / Today / Tomorrow / This week / Later; filter by subject
 - **Classes → Today / Week:** timetable views; add one class on several days at once
 - **Classes → Attendance:** absences, lates and excused absences per subject, with warnings before the USTP 17% / 3-week D/F limits
