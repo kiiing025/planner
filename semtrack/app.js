@@ -103,7 +103,7 @@ function defaultState() {
     fc: { prog: {}, mine: [] }, quiz: { right: 0, total: 0, streak: 0, best: 0 },
     capstone: milestones.map(label => ({ id: uid(), label, done: false, doneAt: null })),
     cap: {
-      title: '', adviser: '', members: '', dates: [], consults: [],
+      title: '', adviser: '', members: '', dates: [], consults: [], guide: {},
       chapters: ['Chapter 1 – Introduction', 'Chapter 2 – Review of Related Literature', 'Chapter 3 – Methodology']
         .map(name => ({ id: uid(), name, status: 'todo', revs: [], sentAt: null, updatedAt: null })),
     },
@@ -147,7 +147,7 @@ let saveTimer = null;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 250); }
 function flushSave() { clearTimeout(saveTimer); if (S) DB.set('state', S).catch(e => { console.error(e); toast('⚠️ Could not save. Storage may be full.'); }); }
 
-const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'classes', classId: '', classTab: 'stream', classAllDone: false, backTo: null, progTab: 'grades', notesSubject: '', resSubject: '', capAllConsults: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '' };
+const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'classes', classId: '', classTab: 'stream', classAllDone: false, backTo: null, progTab: 'grades', notesSubject: '', resSubject: '', capAllConsults: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '', cgTab: 'steps', cgQuery: '', cgOpen: '', cgQ: -1, cgShow: false, sl: { N: '', e: '5' }, lk: { f: ['', '', '', '', ''], set: 'agree', means: '' } };
 
 // ---------- lookups ----------
 const subj = id => S.subjects.find(s => s.id === id);
@@ -334,7 +334,7 @@ function openSheet(title, inner, { onSubmit, onMount } = {}) {
   });
   if (onMount) onMount(form);
   document.body.classList.add('sheet-open');
-  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('open')));
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (document.body.classList.contains('sheet-open')) root.classList.add('open'); }));
 }
 function closeSheet() {
   const root = $('#sheet');
@@ -373,8 +373,8 @@ async function shareOrDownload(filename, text, mime, preferShare) {
 }
 
 // ---------- rendering ----------
-const TITLES = { class: 'Class', classinfo: 'Class info', tools: 'Networking tools', resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Classes', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
-const SUBPAGES = ['class', 'notes', 'classinfo', 'tools', 'focus', 'resources', 'settings', 'backup', 'about'];
+const TITLES = { capguide: 'Capstone guide', class: 'Class', classinfo: 'Class info', tools: 'Networking tools', resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Classes', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
+const SUBPAGES = ['class', 'capguide', 'notes', 'classinfo', 'tools', 'focus', 'resources', 'settings', 'backup', 'about'];
 
 // ---------- motion ----------
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -441,7 +441,7 @@ function render(opts = {}) {
   $('#view').innerHTML = VIEWS[v]();
   if (opts.anim && motionOK()) animateView();
   const tab = v === 'class' ? 'schedule' : SUBPAGES.includes(v) ? 'more' : (v === 'more' ? 'more' : v);
-  const backTab = UI.backTo === 'class' || v === 'class' ? 'schedule' : null;
+  const backTab = UI.backTo === 'class' || v === 'class' ? 'schedule' : UI.backTo && !SUBPAGES.includes(UI.backTo) ? UI.backTo : null;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === (SUBPAGES.includes(v) && backTab ? backTab : tab)));
   $('#fab').hidden = !['home', 'tasks', 'schedule', 'notes'].includes(v) && !(v === 'progress' && UI.progTab === 'grades') && !(v === 'class' && UI.classTab !== 'info');
   if (v === 'backup') fillStorageEstimate();
@@ -1087,6 +1087,8 @@ function viewCapstone() {
       <div class="stat"><b class="count ${revs ? 'warn' : ''}">${revs}</b><span>revisions to fix</span></div>
       <div class="stat"><b class="count">${C.consults.length}</b><span>consultations</span></div>
     </div>`;
+  const ns = cgNextStep();
+  html += `<div class="card"><button class="row-btn" data-act="cg-open" data-id="${ns.topic}"><span class="ico">📖</span><span class="grow"><b>Capstone guide</b><small>${ns.label ? 'Next: ' + esc(ns.label) + ' · read the tips' : 'Advice, CITC format rules, defense prep'}</small></span><span class="chev">›</span></button></div>`;
 
   // defense dates
   const next = capNextDate();
@@ -1201,6 +1203,7 @@ function chapterBody(c) {
     ${consults ? `<p class="tiny muted">${plural(consults, 'consultation')} logged about this chapter.</p>` : ''}
     <label class="field" style="margin-top:12px"><span>Chapter name</span><input name="name" maxlength="80" value="${esc(c.name)}"></label>
     <div class="actions">
+      ${cgChapterTopic(c) ? `<button type="button" class="btn" data-act="cg-open" data-id="${cgChapterTopic(c)}">📖 How to write this chapter</button>` : ''}
       <button type="button" class="btn" data-act="ch-done">Done</button>
       <button type="button" class="btn danger-text" data-act="ch-del" data-id="${c.id}">Delete chapter</button>
     </div>`;
@@ -1321,6 +1324,7 @@ function viewMore() {
       ['focus', '⏱️', 'Focus timer', 'Pomodoro study sessions'],
       ['resources', '📚', 'Study resources', 'Free books, courses & videos per subject'],
       ['tools', '🧮', 'Networking tools', 'Subnet calculator, practice quiz & IT325 flashcards'],
+      ['capguide', '📖', 'Capstone guide', 'Advice, CITC format rules, defense prep, calculators'],
     ]],
     ['Connected', [
       ['gc', '🏫', 'Google Classroom', S.gc.clientId ? gcStatus() : 'Import assignments automatically'],
@@ -1488,6 +1492,7 @@ function classStream(s) {
   </div>`;
   const tools = [
     capstoneSubject()?.id === s.id && `<button class="row-btn" data-act="cap-open"><span class="ico">🎓</span><span class="grow"><b>Capstone toolkit</b><small>Chapters, consultations, defense countdown</small></span><span class="chev">›</span></button>`,
+    capstoneSubject()?.id === s.id && `<button class="row-btn" data-act="cg-open" data-id="overview"><span class="ico">📖</span><span class="grow"><b>Capstone guide</b><small>Advice, CITC format rules, defense prep</small></span><span class="chev">›</span></button>`,
     isNetSubject(s) && `<button class="row-btn" data-act="go" data-go="tools"><span class="ico">🧮</span><span class="grow"><b>Networking tools</b><small>Subnet calculator, practice quiz, flashcards</small></span><span class="chev">›</span></button>`,
     `<button class="row-btn" data-act="ci-res" data-id="${s.id}"><span class="ico">📚</span><span class="grow"><b>Study resources</b><small>Free books, courses & videos</small></span><span class="chev">›</span></button>`,
   ].filter(Boolean);
@@ -2276,7 +2281,458 @@ function viewAbout() {
     <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION}</p>`;
 }
 
-const VIEWS = { class: viewClass, classinfo: viewClassInfo, tools: viewTools, resources: viewResources, home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
+// ----- Capstone guide (offline advice) -----
+// Two kinds of content: rules summarised from the CITC "Formatting and Submission Guidelines for Undergraduate
+// and Graduate Theses and Capstone Projects", 3rd ed. (tagged with their article/section), and general
+// capstone advice (no tag). The adviser and the department's latest template always win.
+const CG_TABS = [['steps', 'Roadmap'], ['chapters', 'Chapters'], ['citc', 'CITC format'], ['defense', 'Defense'], ['help', 'Stuck?'], ['calc', 'Calculators']];
+const cgL = (id, label) => `<button class="link" data-act="cg-open" data-id="${id}">${label}</button>`;
+const CG_INTRO = {
+  steps: '<p class="small muted cg-intro">The usual path through Capstone 1, from forming a group to the approved proposal. Your syllabus and adviser set the real dates.</p>',
+  chapters: '<p class="small muted cg-intro">What goes into each proposal chapter. Rules from the CITC guidelines are tagged 📘; the rest is general advice used by most IT capstones.</p>',
+  citc: '<p class="small muted cg-intro">📘 Summary of the CITC Formatting and Submission Guidelines (3rd edition). If your adviser or the department gives a newer template, follow that.</p>',
+  defense: '<p class="small muted cg-intro">Preparing for your title or proposal defense, and the questions panels ask most.</p>',
+  help: '<p class="small muted cg-intro">Common capstone problems and what to do about them.</p>',
+};
+const CG = [
+  // ---------- Roadmap ----------
+  { id: 'overview', tab: 'steps', ico: '🗺️', title: 'How Capstone 1 usually goes', sum: 'The stages and a typical 18-week timeline',
+    body: `<ol>
+      <li><b>Weeks 1–3: group and title.</b> Form the group, agree on roles, list 3 project ideas with a real client or beneficiary.</li>
+      <li><b>Weeks 3–5: title defense.</b> The panel approves one title, or asks you to adjust it.</li>
+      <li><b>Weeks 5–12: Chapters 1–3.</b> Write, consult your adviser every 1–2 weeks, revise.</li>
+      <li><b>Weeks 13–16: proposal defense.</b> Present the problem, objectives, design and plan.</li>
+      <li><b>Weeks 17–18: revisions and approval.</b> Fix the panel's comments and get signatures.</li></ol>
+      <p>Capstone 2 (next semester) is usually building, testing and evaluating the system, then writing Chapters 4–6: ${cgL('headings', 'Results and Discussion, Summary and Conclusion, Recommendations')}.</p>
+      <p class="tiny muted">Tick off each step in the Milestones list on the Capstone page to see the next tip there.</p>` },
+  { id: 'group', tab: 'steps', ico: '👥', title: 'Forming your group', sum: 'Roles, rules and tools that prevent fights later',
+    body: `<p>Pick groupmates for <b>reliability and schedule</b>, not just friendship. Give everyone a clear role:</p>
+      <ul><li><b>Project manager / leader:</b> deadlines, talks to the adviser and client.</li>
+      <li><b>Lead developer:</b> architecture and most of the code.</li>
+      <li><b>Documentation lead:</b> manuscript, formatting, references.</li>
+      <li><b>QA / tester:</b> test cases, evaluation survey, data.</li>
+      <li><b>Network engineer</b> (Track 1 projects): topology, IP plan, configs.</li></ul>
+      <p>Everyone still writes and must be able to explain every part during the defense.</p>`,
+    checks: ['Roles agreed and written down', 'Weekly meeting day and time fixed', 'Shared folder (Drive) for the manuscript', 'Code on GitHub with every member added', 'Group chat for capstone only', 'Agreement on what happens if someone misses deadlines'] },
+  { id: 'title', tab: 'steps', ico: '💡', title: 'Choosing a project and title', sum: 'What makes a title pass, and red flags',
+    body: `<p><b>A good capstone project has:</b></p>
+      <ul><li>A <b>real client or beneficiary</b> with a real problem you can prove (an office on campus, a barangay, an LGU office, a small business, a school).</li>
+      <li>A scope your group can <b>finish in two semesters</b> with the skills you have.</li>
+      <li>Something <b>better or different</b> from existing systems, which you can show in a comparison table.</li>
+      <li>Data and access you can actually get: interviews, records, permission to test.</li></ul>
+      <p><b>Red flags panels reject:</b> a plain "management system" with nothing new, hardware you can't afford, data you can't get, a client who hasn't agreed, or a scope that's too big.</p>
+      <p><b>Title pattern:</b> <i>Name: A [type of system] for [what it does] of/in [whom or where]</i>, for example "NetWatch: A Web-Based Network Monitoring and Alert System for the CITC Computer Laboratories". Every word in your title should be something you can define and defend.</p>
+      <p>Bring <b>3 titles</b> to the title defense. For Track 1 starters see ${cgL('track1', 'network project ideas')}.</p>`,
+    checks: ['3 candidate titles written', 'Client or beneficiary identified for each', 'Talked to the client about the problem', 'Checked 3–5 existing systems for each idea', 'Confirmed the group can build it with known tools'] },
+  { id: 'track1', tab: 'steps', ico: '🌐', title: 'Project ideas for Track 1 (networking)', sum: 'Starters for Network Design and Administration',
+    body: `<p>Ideas to adapt to a real client. Ask your adviser early whether a pure network design counts, or whether you need a software system too.</p>
+      <ul><li><b>Network monitoring and alerts</b> for a lab or office: device up/down, bandwidth, SMS or email alerts (SNMP, ping, a web dashboard).</li>
+      <li><b>Network automation:</b> automatic config backups and compliance checks for switches and routers (Python, Netmiko, Ansible).</li>
+      <li><b>Network redesign</b> for a school or LGU office: as-is assessment, VLANs, IP plan, security, cost, simulated in Packet Tracer or GNS3.</li>
+      <li><b>IP address management (IPAM)</b> and asset inventory with a helpdesk ticket system.</li>
+      <li><b>Captive portal and bandwidth management</b> for public or barangay Wi-Fi.</li>
+      <li><b>Server-room monitoring</b> with IoT sensors (temperature, humidity, power) and alerts.</li>
+      <li><b>Security log monitoring</b> for a small network using open-source tools.</li></ul>
+      <p>The ${'<button class="link" data-act="go" data-go="tools">Networking tools</button>'} subnet calculator helps with your IP addressing plan.</p>` },
+  { id: 'titledef', tab: 'steps', ico: '🎤', title: 'Title defense', sum: 'What the panel checks and how to prepare',
+    body: `<p>The panel wants to know: <b>is the problem real, is it feasible, is it new enough, and who benefits?</b></p>
+      <p>For each title prepare a one-page concept: problem (with evidence), client, general objective, main features, existing similar systems and what's different, tools you'll use.</p>
+      <p>Keep slides short (5–7 per title). Expect "How is this different from…?" and "Has the client agreed?". Write down every comment, then turn them into tasks right away.</p>
+      <p>More in ${cgL('answer', 'answering panel questions')}.</p>` },
+  { id: 'consult', tab: 'steps', ico: '🗣️', title: 'Getting the most from consultations', sum: 'Make every meeting with your adviser count',
+    body: `<ul><li>Never go empty-handed: bring the latest draft with <b>changes highlighted</b> since last time.</li>
+      <li>Bring a short list of specific questions ("Is our scope okay without the mobile app?").</li>
+      <li>Log the meeting in SemTrack right after (Capstone → Consultations). Action items become tasks automatically.</li>
+      <li>Before leaving, confirm what's due and when.</li>
+      <li>Send a short thank-you message that sums up the agreed changes, so you both have a record.</li>
+      <li>Consult at least every 2 weeks. If it's been longer, the Capstone page warns you.</li></ul>` },
+  { id: 'sources', tab: 'steps', ico: '🔎', title: 'Finding sources for your review', sum: 'Where to search and how to keep track',
+    body: `<ul><li><b>Google Scholar</b> (use "Cited by" and "Related articles"), <b>ResearchGate</b>, <b>IEEE Xplore</b> and <b>ACM</b> abstracts, <b>Philippine E-Journals</b> (ejournals.ph), and thesis repositories of other universities.</li>
+      <li>Prefer recent sources. Many advisers want most of them from the <b>last 5–10 years</b>; ask yours.</li>
+      <li>Get both <b>foreign and local</b> studies, plus existing systems you can compare.</li>
+      <li>Keep a <b>review matrix</b>: author, year, title, method, key finding, and how it relates to your project. Writing Chapter 2 becomes much easier.</li>
+      <li>Use <b>Zotero</b> (free) to store sources and produce APA 7 citations.</li>
+      <li>Never cite something you haven't read, and never use a reference an AI tool gave you without finding the real source (${cgL('ai', 'CITC AI rules')}).</li></ul>` },
+  { id: 'writing', tab: 'steps', ico: '✍️', title: 'Writing tips', sum: 'Tone, tense and habits that save revisions', citc: 'Art. 4',
+    body: `<ul><li>📘 Chapters from Introduction to Recommendations are written in the <b>third person</b> ("the researchers", "the proponents", never "we").</li>
+      <li>In a proposal, describe what you <i>will</i> do (future tense). After building and testing, describe what you <i>did</i> (past tense).</li>
+      <li>One idea per paragraph. Start with the main point, then support it with evidence and a citation.</li>
+      <li>Define each acronym the first time you use it. 📘 If you have 5 or more, add an Acronyms and Abbreviations page (${cgL('prelim', 'preliminary pages')}).</li>
+      <li>Use the same term for the same thing everywhere (don't switch between "system", "app" and "platform").</li>
+      <li>Every table and figure must be mentioned in the text before it appears.</li>
+      <li>Write the ugly first draft fast, then revise. Use the Focus timer for 25-minute writing sprints.</li></ul>` },
+  { id: 'ai', tab: 'steps', ico: '🤖', title: 'Using AI tools (CITC rules)', sum: 'What is allowed, what is not, and the disclosure certificate', citc: 'Sec. 11.2',
+    body: `<p><b>Allowed:</b> grammar and style help, brainstorming, organising your thoughts, and help debugging code, as long as you document your own approach to the problem. AI summaries of sources must be checked against the original.</p>
+      <p><b>Not allowed:</b> AI-written text or whole sections without real human work on them, copying AI answers as final content, AI-generated or fake references, and AI-made data or results.</p>
+      <p><b>You must attach an AI Disclosure Certificate</b> as an appendix: the tools used (for example Grammarly, ChatGPT, QuillBot), what you used them for, a statement that nothing AI-generated was submitted without checking, and the signatures of the students and the adviser.</p>
+      <p>Not disclosing AI use can count as academic misconduct. Keep a simple log of when and how your group used AI tools so the certificate is easy to fill in.</p>`,
+    checks: ['Group agrees which AI uses are okay', 'AI use log started', 'Every reference checked against the real source', 'AI Disclosure Certificate added to the appendices'] },
+  { id: 'revisions', tab: 'steps', ico: '🔁', title: 'After the defense: revisions', sum: 'Turn panel comments into a clean approval',
+    body: `<ul><li>Right after the defense, combine the notes of everyone in the group into one list. Ask the panel for their written comments if they have them.</li>
+      <li>Add each comment as a <b>revision note</b> on the right chapter (Capstone → Chapters). Tick each one off as you fix it.</li>
+      <li>Make a <b>matrix of revisions</b>: comment, panel member, what you changed, and the page. Panels and advisers commonly ask for this when you resubmit.</li>
+      <li>If you disagree with a comment, ask your adviser how to respond. Don't just ignore it.</li>
+      <li>Have the approval page signed (📘 FM-USTP-ACAD-11, wet signatures; see ${cgL('prelim', 'preliminary pages')}).</li></ul>` },
+
+  // ---------- Chapters ----------
+  { id: 'ch1', tab: 'chapters', ico: '1️⃣', title: 'Chapter I – Introduction', sum: 'Background, significance, objectives, scope', citc: 'Sec. 4.3–4.4',
+    body: `<p>📘 CITC's preferred sections for the Introduction:</p>
+      <ol><li><b>1.1 Background of the Study:</b> go from the general to your specific problem: the wider situation, then the local one, then your client's actual problem with evidence (interviews, numbers, citations). End with what the project will do about it.</li>
+      <li><b>1.2 Significance of the Study:</b> who benefits and how: the client, the users, the school or community, and future researchers.</li>
+      <li><b>1.3 Objectives of the Study:</b> one <b>general objective</b>, then <b>specific objectives</b> that are measurable. Start each with a verb: <i>to design, to develop, to implement, to test, to evaluate</i>. Each specific objective should match a feature or a measurable result.</li>
+      <li><b>1.4 Scope and Limitations of the Study:</b> what the system covers (users, modules, platform, place, time), and what it does <b>not</b> do and why.</li></ol>
+      <p>📘 A <b>Statement of the Problem</b> may also be included. Ask your adviser where they want definitions of terms and the conceptual framework.</p>
+      <p><b>Common mistakes:</b> a background with no evidence, objectives that can't be measured ("to make it efficient"), a scope that says "all", and limitations written as excuses.</p>`,
+    checks: ['Background ends with the specific problem of the client', 'Problem backed by evidence and citations', 'General objective in one sentence', 'Every specific objective starts with a verb and is measurable', 'Significance names each beneficiary', 'Scope lists users, modules and platform', 'Limitations say what is excluded and why', 'Written in third person', 'Headings follow the CITC heading format'] },
+  { id: 'ch2', tab: 'chapters', ico: '2️⃣', title: 'Chapter II – Review of Literature', sum: 'Related studies, existing systems and the gap', citc: 'Sec. 4.3',
+    body: `<p>📘 CITC's main heading for this chapter is <b>REVIEW OF LITERATURE</b>.</p>
+      <ul><li>Group your sources by <b>theme</b> (for example: the problem, the technology, similar systems), not one paragraph per source.</li>
+      <li>For each source say what it found <b>and how it relates to your project</b>.</li>
+      <li>Include a <b>comparison table of existing systems</b>: features as rows, systems as columns, your proposed system last. Panels love this because it shows what's new.</li>
+      <li>End with a <b>synthesis</b>: what the studies agree on, what's missing (the gap), and how your project fills it.</li>
+      <li>Add a conceptual or theoretical framework if your adviser wants it here (often an Input–Process–Output diagram).</li></ul>
+      <p><b>Common mistakes:</b> summaries with no connection to your project, old sources, claims with no citation, and copy-pasted text (it shows up in the ${cgL('plagiarism', 'similarity check')}).</p>
+      <p>Finding sources: ${cgL('sources', 'where to search')}.</p>`,
+    checks: ['Sources grouped by theme', 'Foreign and local studies included', 'Most sources recent (ask your adviser the year limit)', 'Comparison table of existing systems', 'Synthesis states the gap your project fills', 'Every claim has an APA 7 citation'] },
+  { id: 'ch3', tab: 'chapters', ico: '3️⃣', title: 'Chapter III – Methodology', sum: 'How you will build, test and evaluate the project', citc: 'Sec. 4.3',
+    body: `<p>📘 CITC's main heading is <b>METHODOLOGY</b>. Typical parts of an IT capstone methodology:</p>
+      <ul><li><b>Research design:</b> usually developmental (building and evaluating a system), often with descriptive methods for the survey.</li>
+      <li><b>Development method:</b> Agile/Scrum, Waterfall, Prototyping or RAD. Show its diagram with <i>your</i> activities in each phase, and say <b>why</b> it suits your project.</li>
+      <li><b>Requirements:</b> functional (what the system does) and non-functional (speed, security, usability), gathered through interviews, observation, documents or surveys.</li>
+      <li><b>System design:</b> context diagram, DFD, use case, ERD, architecture, wireframes and, for networks, the topology (${cgL('diagrams', 'diagrams panels expect')}).</li>
+      <li><b>Hardware and software requirements</b> and the tools you'll use.</li>
+      <li><b>Testing plan:</b> unit, integration, system, and user acceptance testing.</li>
+      <li><b>Respondents and sampling:</b> who will evaluate the system and how many (${'<button class="link" data-act="cg-tab" data-v="calc">sample size calculator</button>'}).</li>
+      <li><b>Instrument:</b> usually a questionnaire based on <b>ISO/IEC 25010</b> quality characteristics (for example functional suitability, performance efficiency, usability, reliability, security) on a 5-point scale. A 2023 revision of ISO 25010 renamed some of them; ask your adviser which version to follow.</li>
+      <li><b>Statistical treatment:</b> weighted mean with an interpretation scale (${'<button class="link" data-act="cg-tab" data-v="calc">Likert calculator</button>'}), percentages. 📘 Formulas follow the ${cgL('equations', 'CITC equation format')}.</li>
+      <li><b>Schedule and budget:</b> a Gantt chart and a cost table.</li></ul>`,
+    checks: ['Development method chosen and justified', 'Diagram of the method with your own activities', 'Functional and non-functional requirements listed', 'Context diagram, DFD, use case and ERD done', 'Testing plan written', 'Respondents and sample size explained', 'Evaluation questionnaire drafted (ISO 25010)', 'Weighted mean and interpretation scale explained', 'Gantt chart and budget included'] },
+  { id: 'diagrams', tab: 'chapters', ico: '📐', title: 'Diagrams panels expect', sum: 'Which diagrams to draw and how to keep them consistent', citc: 'Art. 6',
+    body: `<ul><li><b>Context diagram</b> (the whole system as one process with its external users).</li>
+      <li><b>Data flow diagram</b> level 1 (main processes and data stores).</li>
+      <li><b>Use case diagram</b> (what each type of user can do).</li>
+      <li><b>Entity relationship diagram</b> (tables, keys and relationships).</li>
+      <li><b>System architecture</b> (client, server, database, APIs, devices).</li>
+      <li><b>Network diagrams</b> for Track 1: physical and logical topology, IP addressing and VLAN tables.</li>
+      <li><b>Wireframes or mockups</b> of the main screens.</li></ul>
+      <p>Keep names the same across all diagrams: the data stores in the DFD should match the tables in the ERD. Free tools: draw.io (diagrams.net), Figma, Packet Tracer.</p>
+      <p>📘 Label each one "Figure 3.1." with the caption below it (${cgL('figures', 'figure rules')}).</p>` },
+  { id: 'network', tab: 'chapters', ico: '🛰️', title: 'For a network-focused capstone', sum: 'What to include when the project is a network',
+    body: `<ul><li><b>As-is assessment:</b> the current topology, devices, problems, with measurements (speed tests, downtime logs, user complaints).</li>
+      <li><b>Proposed design (to-be):</b> topology, VLAN plan, IP addressing plan with room for growth (use VLSM), routing, and security (ACLs, port security, separate guest network).</li>
+      <li><b>Bill of materials:</b> devices, cables and licenses, with costs.</li>
+      <li><b>Simulation:</b> build it in Packet Tracer or GNS3 before any real deployment.</li>
+      <li><b>Testing:</b> connectivity (ping, traceroute), throughput (iperf), failover, and security tests, each with expected and actual results.</li>
+      <li><b>Evaluation</b> by the network admin or users, using a questionnaire and weighted mean.</li></ul>
+      <p>The ${'<button class="link" data-act="go" data-go="tools">Networking tools</button>'} subnet calculator shows the network, broadcast and host range for each subnet.</p>` },
+
+  // ---------- CITC format ----------
+  { id: 'page', tab: 'citc', ico: '📄', title: 'Paper, margins, font, spacing', sum: 'The basic page setup', citc: 'Art. 1, Sec. 4.1',
+    body: `<ul><li><b>Paper:</b> A4 white bond, at least 80 gsm.</li>
+      <li><b>Margins:</b> top 2.50 cm, bottom 2.50 cm, right 2.50 cm, <b>left 3.80 cm</b> (for binding).</li>
+      <li><b>Font:</b> Book Antiqua, 12 pt, black, regular, normal scaling and spacing, including page numbers.</li>
+      <li><b>Alignment:</b> justified.</li>
+      <li><b>Paragraphs:</b> first line indented 1.25 cm, <b>single spacing</b> throughout, including between paragraphs.</li>
+      <li>No underlining for emphasis or definitions; use italics or bold when needed. Avoid unnecessary symbols.</li></ul>
+      <p class="tiny muted">Tip: set these once in a Word or Google Docs template that the whole group uses.</p>` },
+  { id: 'headings', tab: 'citc', ico: '🔠', title: 'Chapter headings and subsections', sum: 'Chapter titles, numbering and the 3 heading levels', citc: 'Sec. 4.2–4.4',
+    body: `<p><b>Each chapter starts on a new page</b> with two centered, bold, uppercase lines: <i>Chapter I</i> (Roman numeral) on the top line, then the chapter title.</p>
+      <p>Preferred chapter titles: INTRODUCTION · REVIEW OF LITERATURE · METHODOLOGY · RESULTS AND DISCUSSION · SUMMARY AND CONCLUSION · RECOMMENDATIONS. REFERENCES is formatted like a main heading but not numbered as a chapter.</p>
+      <p>At most <b>3 levels</b> below the chapter heading:</p>
+      <ol><li><b>Major subsection</b> (numbered, e.g. 1.1): left, bold, Title Case, 4 spaces below the main heading.</li>
+      <li><b>Minor subsection</b> (numbered, e.g. 1.1.1): left, bold, Title Case, 3 spaces below the major subsection.</li>
+      <li><b>Paragraph heading</b> (not numbered): indented 1.25 cm, <b><i>bold italic, sentence case</i></b>, ends with a period, and the paragraph continues on the same line after 2 spaces.</li></ol>
+      <p>A heading longer than half the page is split with the longer line on top, single-spaced, flush left.</p>` },
+  { id: 'prelim', tab: 'citc', ico: '📑', title: 'Preliminary pages', sum: 'Order, title page, approval page, acknowledgment', citc: 'Art. 3',
+    body: `<p><b>Order</b> (each on a new page): Title page · Disclaimer · Acknowledgement · Dedication (optional) · Table of Contents · List of Tables · List of Figures · List of Equations · Acronyms and Abbreviations (if 5 or more) · Abstract.</p>
+      <p><b>Approval page:</b> one page using the official form <b>FM-USTP-ACAD-11</b> (latest approved version), signed with <b>wet signatures</b>. Signatories are written in full with middle initial, uppercase and bold, without titles like "Engr." or "Dr." (post-nominals like PhD are fine), designated as Member, Adviser, Chair or Dean. The list in Section 3.1 doesn't place it; ask your adviser where it goes (usually right after the title page).</p>
+      <p><b>Title page</b> (all bold, uppercase, centered): the title as an inverted pyramid on the top line; then SUBMITTED TO THE FACULTY OF THE DEPARTMENT OF INFORMATION TECHNOLOGY, COLLEGE OF INFORMATION TECHNOLOGY AND COMPUTING; BY; the authors' full names (first name, <b>full middle name</b>, surname); IN PARTIAL FULFILLMENT OF THE REQUIREMENTS FOR THE DEGREE OF; BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY; and the month and year of submission.</p>
+      <p><b>Acknowledgment:</b> title centered, bold, uppercase on the top line, 3 spaces before the text, justified, at most <b>5 pages</b>, first or third person, no pictures, Filipino words italicised or in quotes.</p>
+      <p><b>Table of Contents:</b> no dots or dashes between items and page numbers; a "PAGE" heading (underlined) over the page column, repeated on every page; double space between entries; subsections indented 1.25 cm per level. Lists of tables and figures work the same way with TABLE/FIGURE and PAGE columns.</p>` },
+  { id: 'abstract', tab: 'citc', ico: '🧾', title: 'Abstract', sum: '150–250 words, one paragraph, with keywords', citc: 'Sec. 3.8',
+    body: `<ul><li><b>150 to 250 words</b>, fits on one page, justified, single-spaced, no paragraph indent, in clear English.</li>
+      <li>One continuous paragraph covering: background or problem, objective, methods, results, and conclusion.</li>
+      <li>Then <b>3 to 5 keywords</b>, separated by commas, lowercase (except proper nouns and acronyms), not bold or italic.</li>
+      <li><b>Not allowed:</b> citations, footnotes, tables, figures, equations, subheadings or bullet points.</li></ul>
+      <p class="tiny muted">At proposal stage you have no results yet; ask your adviser whether they want an abstract now or only in the final manuscript.</p>` },
+  { id: 'tables', tab: 'citc', ico: '▦', title: 'Tables', sum: 'Numbering, title, lines and entries', citc: 'Art. 5',
+    body: `<ul><li>Number by chapter: <b>Table 3.2.</b> is the 2nd table in Chapter 3. Write "Table", never "Tab.". Tables are numbered separately from figures and equations.</li>
+      <li>The title goes <b>above</b> the table, aligned to the left margin, in sentence case and ending with a period, 2 spaces after the label. Example: <i>Table 3.2. Comparison of existing systems.</i></li>
+      <li>No side borders: a 1 pt line on top and bottom, and single horizontal lines to separate the header and rows. Avoid too many lines.</li>
+      <li>First-level headings in UPPERCASE, second level in Title Case, third level in lowercase; units in parentheses.</li>
+      <li>Entries single-spaced and vertically centered; numbers centered with the same decimal places in a column; phrases flush left.</li>
+      <li>Notes go below the table; a borrowed table shows its source below it in italics (author, year).</li>
+      <li>Place a table after it's mentioned in the text (or in an appendix), aligned left, with 3 spaces before and after.</li></ul>` },
+  { id: 'figures', tab: 'citc', ico: '🖼️', title: 'Figures', sum: 'Numbering, caption and placement', citc: 'Art. 6',
+    body: `<ul><li>Number by chapter: <b>Figure 3.1.</b> (never "Fig."), separate from tables and equations.</li>
+      <li>The caption goes <b>below</b> the figure, aligned to the left margin, sentence case, ending with a period, one space below the figure.</li>
+      <li>Notes start with the italic word <i>Note:</i>; a borrowed figure shows <i>Source:</i> with author (or title) and year after the caption.</li>
+      <li>Figures should be clear, preferably printed in color, and preferably without borders.</li>
+      <li>Place a figure after it's mentioned (or in an appendix), aligned left, with 3 spaces before and after.</li></ul>` },
+  { id: 'equations', tab: 'citc', ico: '∑', title: 'Equations', sum: 'How to present formulas like Slovin\'s', citc: 'Art. 7',
+    body: `<ul><li>Write equations with letters or symbols, in correct mathematical form. All terms in <i>italics</i>.</li>
+      <li>Define every term after the equation: the word "where:" flush left, 3 spaces below the equation, then each term on its own line (definitions in normal text, units in parentheses at the end).</li>
+      <li>Number by chapter with a <b>dash</b>: <i>(Equation 3-1)</i>, italic, in parentheses, flush to the right margin opposite the equation. Numbered separately from tables and figures.</li>
+      <li>Aligned left, with 3 spaces before the equation and after the last defined term.</li></ul>
+      <div class="cg-eq mono small"><i>n</i> = <i>N</i> / (1 + <i>Ne</i>²)<span><i>(Equation 3-1)</i></span></div>
+      <div class="small">where:<br><i>n</i> = sample size<br><i>N</i> = population size<br><i>e</i> = margin of error</div>` },
+  { id: 'pagination', tab: 'citc', ico: '#️⃣', title: 'Page numbers', sum: 'Roman numerals first, then top-right Arabic numbers', citc: 'Art. 8',
+    body: `<ul><li><b>Preliminary pages:</b> lowercase Roman numerals (i, ii, iii), bottom center, 1.25 cm from the bottom edge.</li>
+      <li>The <b>title page and approval page</b> are counted but the number isn't shown.</li>
+      <li><b>Main body:</b> Arabic numerals at the <b>upper right</b>, 2.5 cm from the right edge and 1.25 cm from the top.</li>
+      <li>Pages where a chapter starts (and References, Appendices) are counted but the number isn't shown.</li>
+      <li>Landscape pages keep the same number position and sequence as portrait pages.</li></ul>
+      <p class="tiny muted">In Word: use section breaks with "Different first page" so chapter-start pages hide their number.</p>` },
+  { id: 'appendices', tab: 'citc', ico: '📎', title: 'Appendices', sum: 'Lettering and titles', citc: 'Art. 9, Sec. 11',
+    body: `<ul><li>Lettered in order: <b>APPENDIX A</b>, APPENDIX B… at the top line, centered, bold, uppercase.</li>
+      <li>The appendix title goes centered below it, bold, Title Case; 5 or more words form an inverted pyramid, single-spaced. 3 spaces before the content.</li>
+      <li>Content follows the same rules for text, tables, figures and equations.</li></ul>
+      <p><b>Required by CITC:</b> the Plagiarism Check Certificate and the AI Disclosure Certificate. Commonly included too: the client's letter of consent, interview questions, the survey questionnaire, Gantt chart, budget, and the researchers' profiles.</p>` },
+  { id: 'citations', tab: 'citc', ico: '📚', title: 'Citations and references (APA 7)', sum: 'Author–date style, and what to do when information is missing', citc: 'Art. 10',
+    body: `<p>CITC uses <b>APA 7th edition</b>, author–date style: <i>(Santos, 2023)</i> or <i>Santos (2023)</i>. You are responsible for every reference being correct; panels check them.</p>
+      <p><b>When information is missing:</b></p>
+      <ul><li>No author: start with the title: <i>(Title, 2023)</i>.</li>
+      <li>No date: write <b>n.d.</b>: <i>(Author, n.d.)</i>.</li>
+      <li>No title: describe the work in [square brackets].</li>
+      <li>No author and no date: <i>(Title, n.d.)</i>.</li>
+      <li>No source you can point to (an interview, a message): cite as personal communication in the text only, e.g. <i>(J. Dela Cruz, personal communication, March 3, 2027)</i>, with no reference-list entry.</li></ul>
+      <p>Zotero (free) formats APA 7 for you. Check its output anyway.</p>` },
+  { id: 'plagiarism', tab: 'citc', ico: '🛡️', title: 'Plagiarism and similarity check', sum: '30% or lower, and the certificate', citc: 'Sec. 11.1',
+    body: `<ul><li>Every manuscript goes through a plagiarism checker (Turnitin, Grammarly or the school's tool).</li>
+      <li>The acceptable similarity is <b>30% or lower</b>, not counting references, direct quotes and properly cited content. Higher means review, revision or possible disqualification.</li>
+      <li>Attach a <b>Plagiarism Check Certificate</b> as an appendix: title, similarity %, date and time of the check, and the adviser's signature.</li>
+      <li>Plagiarism includes copying text, images, <b>code</b> or data without citation, paraphrasing without credit, reusing your own work from another course without permission, and using another student's work.</li>
+      <li>Minor problems (bad citations) mean revisions; intentional copying can mean a failing grade or disciplinary action.</li></ul>
+      <p><b>To lower similarity:</b> close the source and write from your understanding, cite every idea you borrowed, use quotation marks for exact words, and don't paraphrase sentence by sentence.</p>` },
+  { id: 'final', tab: 'citc', ico: '📘', title: 'Final hardbound copy', sum: 'Cover, spine and submission date', citc: 'Art. 2',
+    body: `<ul><li><b>Hardbound only</b> (no soft or ring binding), <b>dark blue</b> cover for undergraduates, no crocodile-skin texture, covered in transparent plastic, all lettering in <b>gold</b>.</li>
+      <li><b>Front cover:</b> full title in uppercase as an inverted pyramid (about 5 cm from the top), USTP logo, authors' full names in uppercase (about 12.5 cm from the top), BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY (about 9 cm from the bottom), then COLLEGE OF INFORMATION TECHNOLOGY AND COMPUTING and UNIVERSITY OF SCIENCE AND TECHNOLOGY OF SOUTHERN PHILIPPINES with the campus, then the date (about 5 cm from the bottom).</li>
+      <li><b>Spine:</b> CITC (between gold lines, near the top), <b>BSIT</b> (about 5 cm from the top), the authors' <b>surnames</b> in uppercase separated by commas, and the year (about 5 cm from the bottom).</li>
+      <li><b>Date shown:</b> the month and year your adviser submits grades, not the day you submit. For a 2nd semester that's <b>MAY or JUNE</b>; for a 1st semester, JANUARY.</li></ul>
+      <p class="tiny muted">The hardbound copy is usually for the final manuscript (after Capstone 2). Ask whether the proposal needs one.</p>` },
+  { id: 'ip', tab: 'citc', ico: '⚖️', title: 'Who owns your capstone?', sum: 'Intellectual property rules', citc: 'Art. 12',
+    body: `<p>Work done as a course requirement is <b>owned by the students</b>, except when it made substantial use of university resources, or when the university substantially funded it or gave you a grant for it. Research contracts follow their own terms.</p>
+      <p>USTP (through its technology transfer office) may offer to help commercialise student-owned work if you agree to assign it, with revenue sharing. Your authorship is always credited.</p>
+      <p class="tiny muted">Source cited in the guidelines: BOR Resolution No. 197, s. 2025.</p>` },
+  { id: 'fmtcheck', tab: 'citc', ico: '✅', title: 'Before you print: format check', sum: 'A final pass over the whole manuscript', citc: 'All articles',
+    body: '<p>Go through this list for the full manuscript before printing or submitting.</p>',
+    checks: ['A4, margins 2.5 / 2.5 / 2.5 cm and 3.8 cm left', 'Book Antiqua 12 pt everywhere, including page numbers', 'Justified, single-spaced, 1.25 cm first-line indent', 'Each chapter on a new page with "Chapter I" + uppercase title', 'At most 3 heading levels, numbered correctly', 'Preliminary pages in the CITC order', 'Approval page on FM-USTP-ACAD-11 with wet signatures', 'Table titles above, figure captions below, numbered by chapter', 'Equations numbered (Equation 3-1) with "where:" definitions', 'Roman numerals for preliminary pages, top-right Arabic numbers in the body', 'Every in-text citation is in the reference list (APA 7)', 'Similarity 30% or lower, certificate attached', 'AI Disclosure Certificate attached', 'Third person throughout the main chapters', 'Spell check and one full read-through by someone else'] },
+
+  // ---------- Defense ----------
+  { id: 'prep', tab: 'defense', ico: '🖥️', title: 'Preparing your presentation', sum: 'Slides, timing and rehearsal',
+    body: `<ul><li>Ask how long you'll have (often 15–20 minutes plus questions) and plan about one slide per minute.</li>
+      <li><b>Flow:</b> title → problem and evidence → objectives → scope → existing systems comparison → methodology → design diagrams → prototype or demo (if any) → schedule → closing.</li>
+      <li>One idea per slide, large text (at least 24 pt), more diagrams and fewer paragraphs. Don't read your slides.</li>
+      <li>Split the presentation among members, but <b>everyone must be able to answer about any part</b>.</li>
+      <li>Rehearse out loud at least 3 times with a timer, once in front of someone who will ask hard questions.</li>
+      <li>Practice the panel questions in the drill above until you can answer each in under a minute.</li></ul>` },
+  { id: 'day', tab: 'defense', ico: '📋', title: 'Defense day checklist', sum: 'What to bring and do on the day',
+    body: '<p>Prepare the day before, then check again in the morning.</p>',
+    checks: ['Printed copies for each panelist (ask how many)', 'Laptop fully charged, with charger', 'Slides on the laptop, a USB drive and cloud storage', 'HDMI or adapter for the projector', 'Demo works offline, with sample data ready', 'Approval and evaluation forms', 'Formal attire', 'Arrive 30 minutes early and test the projector', 'One member assigned to write down every comment', 'Water and a pen'] },
+  { id: 'answer', tab: 'defense', ico: '💬', title: 'How to answer panel questions', sum: 'Stay calm, be brief, write everything down',
+    body: `<ul><li>Listen to the whole question. Pause, then answer briefly and directly.</li>
+      <li>Decide beforehand who answers which area (technical, methodology, documentation) so you don't all talk at once.</li>
+      <li>If you don't know: be honest. "Thank you, we will look into that and include it in our revisions" is better than guessing.</li>
+      <li>Never argue. If a panelist misunderstood, politely point to the page or slide: "In our scope on page 5, we stated…".</li>
+      <li>Thank the panel for each suggestion and write it down.</li>
+      <li>Afterwards, turn the comments into revision notes the same day (${cgL('revisions', 'after the defense')}).</li></ul>` },
+
+  // ---------- Stuck? ----------
+  { id: 'h-adviser', tab: 'help', ico: '⌛', title: 'My adviser isn\'t replying', sum: 'Follow up without being annoying',
+    body: `<ul><li>Send one short, polite message with exactly what you need and by when: "Good day, Ma'am/Sir. May we ask for feedback on our revised Chapter 1 (attached) before our March 10 deadline? Thank you."</li>
+      <li>Go during consultation hours or ask the capstone coordinator for the schedule.</li>
+      <li>Log every attempt in Consultations, even unanswered ones. It's your record if deadlines slip.</li>
+      <li>Meanwhile keep working on parts that don't need approval (diagrams, review of literature, the prototype).</li></ul>` },
+  { id: 'h-member', tab: 'help', ico: '🙄', title: 'A groupmate isn\'t contributing', sum: 'Handle it early and fairly',
+    body: `<ul><li>Talk to them privately first; there may be a real reason (work, family, health).</li>
+      <li>Give small, specific tasks with dates, tracked where everyone can see them.</li>
+      <li>Keep a contribution record (who did what, when). Peer evaluations often ask for this.</li>
+      <li>If nothing changes, tell your adviser <b>early</b>, with your record, not the week before the defense.</li></ul>` },
+  { id: 'h-rejected', tab: 'help', ico: '❌', title: 'Our title was rejected', sum: 'Use the feedback instead of starting over',
+    body: `<ul><li>Ask exactly why: scope, novelty, feasibility, or no real client?</li>
+      <li>Often you can fix the same idea: narrow the scope, add a feature that existing systems lack, or find a client who has the problem.</li>
+      <li>Use your backup titles, improved with the panel's comments.</li>
+      <li>Re-read ${cgL('title', 'choosing a title')} before the next try.</li></ul>` },
+  { id: 'h-rrl', tab: 'help', ico: '📭', title: 'I can\'t find enough related studies', sum: 'Ways to widen your search',
+    body: `<ul><li>Search with synonyms, and search the <b>problem</b> and the <b>technology</b> separately ("queue management", "SMS notification", "web-based monitoring").</li>
+      <li>Look for the same problem in other places, like other schools or other countries.</li>
+      <li>Check the reference lists of the best papers you found, and Google Scholar's "Cited by".</li>
+      <li>Search thesis repositories of other Philippine universities.</li>
+      <li>Ask your adviser for 2–3 starting sources.</li></ul>` },
+  { id: 'h-block', tab: 'help', ico: '🧱', title: 'I don\'t know what to write', sum: 'Get past a blank page',
+    body: `<ul><li>Write the headings first (from ${cgL('ch1', 'the chapter guides')}), then 3 bullet points under each.</li>
+      <li>Start with the easiest section, not the first one.</li>
+      <li>Write a rough draft without editing, then fix it the next day.</li>
+      <li>Read the same section in 2 approved theses to see the structure. Never copy the words.</li>
+      <li>Use a 25-minute <button class="link" data-act="go" data-go="focus">focus session</button>: one section per session.</li></ul>` },
+  { id: 'h-scope', tab: 'help', ico: '📏', title: 'The panel says our scope is too big or too small', sum: 'Adjusting scope',
+    body: `<p><b>Too big:</b> keep only the features your objectives need. Move extras to "future enhancements" in Recommendations. Build the core first.</p>
+      <p><b>Too small:</b> add something measurable and useful: reports and analytics, notifications, user roles, an evaluation with real users. Only add what you can finish.</p>
+      <p>Then update the objectives and the scope so they match each other.</p>` },
+  { id: 'h-behind', tab: 'help', ico: '🏃', title: 'We fell behind schedule', sum: 'Recover without panic',
+    body: `<ul><li>List everything left, then mark what the <b>next deadline</b> actually needs. Do those first.</li>
+      <li>Tell your adviser early, with a new realistic plan.</li>
+      <li>Split work into tasks of 1–2 hours and add them in SemTrack with due dates.</li>
+      <li>Short daily progress beats one all-nighter before the deadline.</li></ul>` },
+  { id: 'h-nervous', tab: 'help', ico: '😰', title: 'I\'m nervous about the defense', sum: 'Calm down with preparation',
+    body: `<ul><li>Most nerves come from not knowing what will be asked: practice the ${'<button class="link" data-act="cg-tab" data-v="defense">question drill</button>'}.</li>
+      <li>Rehearse out loud and record yourself once.</li>
+      <li>Memorise your first 2 sentences; the rest follows.</li>
+      <li>Breathe slowly before you start. It's fine to pause before answering.</li>
+      <li>The panel's job is to improve the project, not to fail you.</li></ul>` },
+  { id: 'h-client', tab: 'help', ico: '🚪', title: 'Our client backed out', sum: 'What to do next',
+    body: `<ul><li>Tell your adviser right away.</li>
+      <li>Look for another client with the same problem (another office, school or business), so most of your work still fits.</li>
+      <li>Keep all letters and messages with the old client as a record.</li>
+      <li>Get the new client's consent in writing before continuing.</li></ul>` },
+];
+const CG_Q = [
+  ['What problem does your project solve, and how do you know it\'s real?', 'Point to evidence: your interview with the client, records, observed numbers, and cited studies.'],
+  ['Why did you choose this topic?', 'The client\'s need first, then why your group can solve it (skills, track, access).'],
+  ['How is your system different from existing ones?', 'Show your comparison table and name 2–3 features the others lack.'],
+  ['Who are the users and beneficiaries?', 'List each user role and what they gain. Match it to your Significance of the Study.'],
+  ['Has the client agreed to this project?', 'Show the signed letter of consent or endorsement in your appendices.'],
+  ['Why did you choose this development method?', 'Tie it to your situation: changing requirements and client feedback (Agile), fixed requirements (Waterfall), need to show screens early (Prototyping).'],
+  ['What are the main features or modules?', 'Name each one and the specific objective it fulfils.'],
+  ['How will you know your objectives are met?', 'Your evaluation: ISO 25010 questionnaire, respondents, weighted mean and interpretation, plus test results.'],
+  ['Why these respondents, and why this many?', 'Explain your sampling: Slovin\'s formula, or all users (total enumeration) when there are only a few.'],
+  ['Explain your ERD (or DFD).', 'Trace one real transaction from start to finish through the diagram.'],
+  ['Why these technologies?', 'Fit for the problem, cost, your group\'s skills, support, and what the client can maintain.'],
+  ['Can you finish this within the time?', 'Show your Gantt chart and which core features come first.'],
+  ['What are your limitations?', 'Be honest and specific: what is out of scope and why (time, budget, access).'],
+  ['How will you protect users\' data?', 'Authentication, hashed passwords, user roles, backups, and compliance with the Data Privacy Act of 2012 (RA 10173).'],
+  ['How much will it cost?', 'Walk through your budget: hardware, hosting or domain, licenses, and development costs.'],
+  ['What happens to the system after you graduate?', 'Documentation, user and admin training, turnover to the client, and who will host and maintain it.'],
+  ['What if the internet or server goes down?', 'Your fallback: offline mode, local server, backups, or the manual process.'],
+  ['Who did what in your group?', 'Each member states their part clearly, and shows they understand the whole project.'],
+  ['Define the words in your title.', 'Prepare a one-line definition for every term in your title.'],
+  ['What did you learn from the related studies?', 'Summarise the gap: what they do well, what they miss, and how your project fills it.'],
+  ['Why this network topology, and why VLANs?', 'Segmentation, smaller broadcast domains, security between departments, easier management and growth.'],
+  ['How did you plan your IP addressing?', 'Based on host counts per VLAN with room for growth, using VLSM. Show your addressing table.'],
+  ['How will you test the network design?', 'Packet Tracer or GNS3 simulation, ping and traceroute, throughput with iperf, failover tests, each with expected vs actual results.'],
+  ['If you had more time, what would you add?', 'Name 2–3 realistic future enhancements. These go in Recommendations.'],
+];
+const LK_SETS = {
+  agree: ['Strongly Disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly Agree'],
+  quality: ['Poor', 'Fair', 'Good', 'Very Good', 'Excellent'],
+  accept: ['Not Acceptable', 'Fairly Acceptable', 'Acceptable', 'Very Acceptable', 'Highly Acceptable'],
+  level: ['Very Low', 'Low', 'Moderate', 'High', 'Very High'],
+};
+const LK_RANGES = ['1.00 – 1.80', '1.81 – 2.60', '2.61 – 3.40', '3.41 – 4.20', '4.21 – 5.00'];
+const lkIndex = m => { const r = Math.round(m * 100) / 100; return r <= 1.8 ? 0 : r <= 2.6 ? 1 : r <= 3.4 ? 2 : r <= 4.2 ? 3 : 4; };
+const cgNum = (x, d = 4) => String(+x.toFixed(d));
+
+const cgTextCache = {};
+function cgText(t) {
+  return cgTextCache[t.id] ??= [t.title, t.sum, t.body.replace(/<[^>]+>/g, ' '), ...(t.checks || [])].join(' ').toLowerCase().replace(/&[a-z]+;/g, ' ');
+}
+function cgTopic(t, open) {
+  const ck = t.checks || [], G = S.cap.guide;
+  const done = ck.filter((_, i) => G[t.id + ':' + i]).length;
+  return `<details class="cg" id="cg-${t.id}" ${open ? 'open' : ''}>
+    <summary><span class="ico">${t.ico}</span><span class="grow"><b>${t.title}</b><small>${t.sum}</small></span>${ck.length ? `<span class="cg-n ${done === ck.length ? 'ok' : ''}">${done}/${ck.length}</span>` : ''}<span class="chev">›</span></summary>
+    <div class="cg-body">${t.citc ? `<span class="tag cg-src">📘 CITC Guidelines · ${t.citc}</span>` : ''}${t.body}
+      ${ck.length ? `<div class="cg-checks"><div class="sec">Checklist</div>${ck.map((c, i) => { const on = !!G[t.id + ':' + i]; return `<button type="button" class="cg-ck ${on ? 'on' : ''}" data-act="cg-check" data-id="${t.id}" data-i="${i}"><span class="check ${on ? 'on' : ''}"></span><span>${esc(c)}</span></button>`; }).join('')}</div>` : ''}
+    </div></details>`;
+}
+function cgDrill() {
+  const i = UI.cgQ;
+  if (i < 0) return `<div class="card cg-drill" id="cg-drill"><h3>Panel question drill</h3><p class="small muted">Practice answering out loud. You'll get a random question that panels often ask; answer it, then check the tip.</p><button class="btn primary" data-act="cg-q-next">Give me a question</button></div>`;
+  const [q, tip] = CG_Q[i];
+  return `<div class="card cg-drill" id="cg-drill"><h3>Panel question drill <span class="tiny muted">${i + 1} of ${CG_Q.length}</span></h3>
+    <p class="cg-q">“${esc(q)}”</p>
+    ${UI.cgShow ? `<p class="small cg-tip">💡 ${esc(tip)}</p>` : '<p class="small muted">Answer it out loud first, in under a minute.</p>'}
+    <div class="two">${UI.cgShow ? '' : '<button class="btn" data-act="cg-q-show">Show tip</button>'}<button class="btn primary" data-act="cg-q-next" ${UI.cgShow ? 'style="grid-column:1/-1"' : ''}>Next question</button></div></div>`;
+}
+function slovinOut() {
+  const { N: rawN, e: rawE } = UI.sl;
+  if (!String(rawN).trim()) return '<p class="small muted">Enter the size of your population, for example all 250 students of a department who could use the system.</p>';
+  const N = Number(rawN), e = Number(rawE) / 100;
+  if (!Number.isInteger(N) || N < 1) return '<p class="small danger">The population should be a whole number, like 250.</p>';
+  if (!(e > 0 && e < 0.5)) return '<p class="small danger">The margin of error should be between 1 and 49 percent. 5 is the usual choice.</p>';
+  const den = 1 + N * e * e, raw = N / den, n = Math.ceil(raw - 1e-9);
+  const n0 = (1.96 ** 2 * 0.25) / (e * e), coch = Math.ceil(n0 / (1 + (n0 - 1) / N) - 1e-9);
+  return `<div class="cg-big"><b>${n}</b><span>respondents needed (of ${N})</span></div>
+    <div class="mono small cg-steps">n = N ÷ (1 + N·e²)<br>n = ${N} ÷ (1 + ${N} × ${cgNum(e)}²)<br>n = ${N} ÷ ${cgNum(den)}<br>n = ${cgNum(raw, 2)} → round up → <b>${n}</b></div>
+    <p class="tiny muted">Always round up. ${N <= 50 ? '<b>Small population:</b> with only a few users, most panels expect you to survey all of them (total enumeration) instead. ' : ''}If a panelist prefers Cochran's formula, at 95% confidence and ±${cgNum(e * 100, 2)}% it gives ${coch} for this population. Present the formula using the ${cgL('equations', 'CITC equation format')}.</p>`;
+}
+function likertOut() {
+  const f = UI.lk.f.map(v => Math.max(0, Math.floor(Number(v) || 0))); // index 0 = scale 5 … index 4 = scale 1
+  const total = f.reduce((a, b) => a + b, 0), set = LK_SETS[UI.lk.set] || LK_SETS.agree;
+  if (!total) return '<p class="small muted">Enter how many respondents chose each answer for one questionnaire item.</p>';
+  const sum = f.reduce((a, v, i) => a + v * (5 - i), 0), m = sum / total, k = lkIndex(m);
+  return `<div class="cg-big"><b>${m.toFixed(2)}</b><span>weighted mean · <b>${set[k]}</b></span></div>
+    <div class="mono small cg-steps">WM = Σ(f × w) ÷ N<br>= (${f.map((v, i) => `${v}×${5 - i}`).join(' + ')}) ÷ ${total}<br>= ${sum} ÷ ${total} = ${m.toFixed(2)}</div>
+    <p class="small cg-tip">Sample sentence: “The respondents rated this item with a weighted mean of ${m.toFixed(2)}, interpreted as <i>${set[k]}</i>.”</p>`;
+}
+function meansOut() {
+  const nums = (UI.lk.means.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  if (!nums.length) return '<p class="small muted">Paste the weighted means of all items in a category (for example 4.35, 4.10, 3.98) to get the overall mean.</p>';
+  if (nums.some(x => x < 1 || x > 5)) return '<p class="small danger">Each mean should be between 1.00 and 5.00.</p>';
+  const m = nums.reduce((a, b) => a + b, 0) / nums.length, set = LK_SETS[UI.lk.set] || LK_SETS.agree;
+  return `<div class="cg-big"><b>${m.toFixed(2)}</b><span>overall mean of ${plural(nums.length, 'item')} · <b>${set[lkIndex(m)]}</b></span></div>`;
+}
+function cgCalc() {
+  const set = LK_SETS[UI.lk.set] || LK_SETS.agree;
+  return `<div class="card"><h3>Sample size (Slovin's formula)</h3>
+      <div class="two">
+        <label class="field"><span>Population (N)</span><input data-input="cg-sl" name="N" inputmode="numeric" value="${esc(UI.sl.N)}" placeholder="e.g. 250" autocomplete="off"></label>
+        <label class="field"><span>Margin of error (%)</span><input data-input="cg-sl" name="e" inputmode="decimal" value="${esc(UI.sl.e)}" placeholder="5" autocomplete="off"></label>
+      </div>
+      <div id="sl-out">${slovinOut()}</div></div>
+    <div class="card"><h3>Likert weighted mean</h3>
+      <label class="field"><span>Answer labels</span><select data-input="cg-lk" name="set">${Object.entries(LK_SETS).map(([k, v]) => `<option value="${k}" ${UI.lk.set === k ? 'selected' : ''}>${v[4]} … ${v[0]}</option>`).join('')}</select></label>
+      <div class="lk-grid">${[0, 1, 2, 3, 4].map(i => `<label class="field"><span>${5 - i} · ${set[4 - i]}</span><input data-input="cg-lk" name="f${i}" inputmode="numeric" value="${esc(UI.lk.f[i])}" placeholder="0" autocomplete="off"></label>`).join('')}</div>
+      <div id="lk-out">${likertOut()}</div>
+      <label class="field" style="margin-top:14px"><span>Overall mean of several items (optional)</span><input data-input="cg-means" value="${esc(UI.lk.means)}" placeholder="4.35, 4.10, 3.98" autocomplete="off"></label>
+      <div id="lm-out">${meansOut()}</div></div>
+    <div class="card"><h3>Interpretation scale (5-point)</h3>
+      <table class="cg-table" id="lk-table"><thead><tr><th>SCALE</th><th>RANGE</th><th>INTERPRETATION</th></tr></thead><tbody>
+      ${[4, 3, 2, 1, 0].map(i => `<tr><td>${i + 1}</td><td class="mono">${LK_RANGES[i]}</td><td>${set[i]}</td></tr>`).join('')}</tbody></table>
+      <p class="tiny muted">Ranges use equal steps of 0.80 ((5 − 1) ÷ 5), the scale most Philippine theses use. 📘 In your manuscript, title it above the table, e.g. <i>Table 3.3. Interpretation of the weighted mean.</i> (${cgL('tables', 'table rules')}).</p></div>`;
+}
+function viewCapGuide() {
+  const q = UI.cgQuery.trim();
+  return `<div class="cg-search"><input type="search" data-input="cg-search" value="${esc(UI.cgQuery)}" placeholder="Search the guide…" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Search the guide"></div>
+    <div class="hchips cg-tabs">${CG_TABS.map(([k, l]) => `<button class="chip ${!q && UI.cgTab === k ? 'on' : ''}" data-act="cg-tab" data-v="${k}">${l}</button>`).join('')}</div>
+    <div id="cg-out">${cgOut()}</div>`;
+}
+function cgOut() {
+  const q = UI.cgQuery.trim().toLowerCase();
+  if (q) {
+    const words = q.split(/\s+/);
+    const hits = CG.filter(t => words.every(w => cgText(t).includes(w)));
+    return hits.length ? `<p class="tiny muted cg-intro">${plural(hits.length, 'topic')} found</p>` + hits.map(t => cgTopic(t, hits.length <= 2)).join('')
+      : `<div class="card"><p class="small muted">Nothing found for “${esc(UI.cgQuery)}”. Try a shorter word, like “margin” or “objective”.</p></div>`;
+  }
+  const tab = UI.cgTab;
+  if (tab === 'calc') return cgCalc();
+  return (CG_INTRO[tab] || '') + (tab === 'defense' ? cgDrill() : '') + CG.filter(t => t.tab === tab).map(t => cgTopic(t, t.id === UI.cgOpen)).join('');
+}
+function cgOpen(id) {
+  const t = CG.find(x => x.id === id) || CG[0];
+  if (document.body.classList.contains('sheet-open')) closeSheet();
+  UI.cgTab = t.tab; UI.cgQuery = ''; UI.cgOpen = t.id;
+  if (UI.view === 'capguide') render(); else go('capguide');
+  cgChipIntoView();
+  setTimeout(() => $('#cg-' + t.id)?.scrollIntoView({ block: 'start', behavior: motionOK() ? 'smooth' : 'auto' }), 80);
+}
+function cgChipIntoView() { const c = $('.cg-tabs .chip.on'), row = c?.parentElement; if (row) row.scrollLeft = Math.max(0, c.offsetLeft - (row.clientWidth - c.offsetWidth) / 2); }
+// Tip for the first unfinished milestone on the Capstone page.
+const CG_MS = [[/group/i, 'group'], [/title proposal|proposal of title/i, 'title'], [/title defen/i, 'titledef'], [/chapter\s*(1|i)\b|introduc/i, 'ch1'],
+  [/chapter\s*(2|ii)\b|literature/i, 'ch2'], [/chapter\s*(3|iii)\b|method/i, 'ch3'], [/manuscript/i, 'fmtcheck'], [/proposal defen|final defen|defen/i, 'prep'], [/revision|approv/i, 'revisions']];
+function cgNextStep() {
+  const m = S.capstone.find(x => !x.done);
+  if (!m) return { topic: 'overview', label: '' };
+  const hit = CG_MS.find(([re]) => re.test(m.label));
+  return { topic: hit ? hit[1] : 'overview', label: m.label };
+}
+function cgChapterTopic(c) {
+  const n = c.name;
+  return /chapter\s*(1|i)\b|introduc/i.test(n) ? 'ch1' : /chapter\s*(2|ii)\b|literature|\brrl\b/i.test(n) ? 'ch2' : /chapter\s*(3|iii)\b|method/i.test(n) ? 'ch3' : '';
+}
+
+const VIEWS = { capguide: viewCapGuide, class: viewClass, classinfo: viewClassInfo, tools: viewTools, resources: viewResources, home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
 
 // ---------- Google Classroom sync ----------
 // Read-only. Your phone talks straight to Google: sign-in happens on Google's own page, and the
@@ -2811,6 +3267,20 @@ const ACT = {
   'ci-edit': el => { const s = subj(el.dataset.id); if (s) classInfoForm(s); },
   'ci-notes': el => { UI.notesSubject = el.dataset.id; go('notes'); },
   'ci-res': el => { UI.resSubject = el.dataset.id; go('resources'); },
+  'cg-open': el => cgOpen(el.dataset.id),
+  'cg-tab': el => { if (document.body.classList.contains('sheet-open')) closeSheet(); UI.cgTab = el.dataset.v; UI.cgQuery = ''; UI.cgOpen = ''; if (UI.view === 'capguide') { render({ anim: true }); window.scrollTo(0, 0); } else go('capguide'); cgChipIntoView(); },
+  'cg-check': el => {
+    const k = el.dataset.id + ':' + el.dataset.i, on = !S.cap.guide[k];
+    if (on) S.cap.guide[k] = 1; else delete S.cap.guide[k];
+    save();
+    el.classList.toggle('on', on);
+    const box = el.querySelector('.check'); box.classList.toggle('on', on);
+    if (on && motionOK()) { box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop'); }
+    const t = CG.find(x => x.id === el.dataset.id), n = el.closest('details')?.querySelector('.cg-n');
+    if (t && n) { const d = t.checks.filter((_, i) => S.cap.guide[t.id + ':' + i]).length; n.textContent = `${d}/${t.checks.length}`; n.classList.toggle('ok', d === t.checks.length); if (d === t.checks.length && on) toast('Checklist complete 🎉'); }
+  },
+  'cg-q-next': () => { let i; do { i = Math.floor(Math.random() * CG_Q.length); } while (CG_Q.length > 1 && i === UI.cgQ); UI.cgQ = i; UI.cgShow = false; const d = $('#cg-drill'); if (d) d.outerHTML = cgDrill(); },
+  'cg-q-show': () => { UI.cgShow = true; const d = $('#cg-drill'); if (d) d.outerHTML = cgDrill(); },
   'tool-tab': el => { UI.toolTab = el.dataset.v; render({ anim: true }); },
   'sn-prefix': el => {
     const ipPart = (UI.snInput.trim().split(/[\/ ,]/)[0] || '192.168.1.0');
@@ -3008,6 +3478,16 @@ document.addEventListener('submit', e => {
 });
 const INP = {
   subnet: el => { UI.snInput = el.value; const o = $('#sn-out'); if (o) o.innerHTML = subnetOut(el.value); },
+  'cg-search': el => {
+    UI.cgQuery = el.value; const o = $('#cg-out'); if (o) o.innerHTML = cgOut();
+    $$('.cg-tabs .chip').forEach(b => b.classList.toggle('on', !UI.cgQuery.trim() && b.dataset.v === UI.cgTab));
+  },
+  'cg-sl': el => { UI.sl[el.name] = el.value; const o = $('#sl-out'); if (o) o.innerHTML = slovinOut(); },
+  'cg-lk': el => {
+    if (el.name === 'set') { UI.lk.set = el.value; render(); return; } // labels change everywhere on the card
+    UI.lk.f[+el.name.slice(1)] = el.value; const o = $('#lk-out'); if (o) o.innerHTML = likertOut();
+  },
+  'cg-means': el => { UI.lk.means = el.value; const o = $('#lm-out'); if (o) o.innerHTML = meansOut(); },
 };
 document.addEventListener('input', e => {
   const k = e.target.dataset?.input;

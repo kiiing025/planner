@@ -1,6 +1,6 @@
 # SemTrack – School Planner for iPhone
 
-An offline app for USTP BSIT 3rd Year, 2nd Semester (Track 1: Network Design and Administration): **IT321, IT322, IT323 and IT325** (IT Elective 2 – Enterprise Networking, Security, and Automation). All are 3 units each, per the BSIT prospectus. It covers tasks, class schedule, reminders, notes, a focus timer, grades, a Capstone toolkit (chapters, consultations, defense countdown) and weekly progress.
+An offline app for USTP BSIT 3rd Year, 2nd Semester (Track 1: Network Design and Administration): **IT321, IT322, IT323 and IT325** (IT Elective 2 – Enterprise Networking, Security, and Automation). All are 3 units each, per the BSIT prospectus. It covers tasks, class schedule, reminders, notes, a focus timer, grades, a Capstone toolkit (chapters, consultations, defense countdown), an offline Capstone guide based on the CITC manuscript guidelines, and weekly progress.
 
 ## 🔒 Privacy in one minute
 
@@ -147,6 +147,14 @@ Imports assignments, quizzes and due dates from your Classroom classes as tasks,
   - **Chapters:** status Not started → Writing draft → With adviser → Revising → Approved, plus a checklist of revision notes per chapter to tick off as you fix them. It shows how long a chapter has been with your adviser.
   - **Consultation log:** date, who (adviser, panel…), the chapter, and the feedback. Action items, one per line, become IT321 tasks with a due date and can also become revision notes on the chapter. Ticking the task or the note ticks both. You get a warning when your last consultation was more than 14 days ago.
   - **Milestones:** the original checklist (title proposal → chapters → defense), still editable.
+- **Capstone guide (IT321)**, under Capstone, the IT321 class page and More → Study. It works fully offline, so you still have advice without an AI tool:
+  - **Roadmap:** the usual Capstone 1 timeline, forming a group, choosing a title (with Track 1 network project ideas), title defense, consultations, finding sources, writing tips, CITC's AI rules, and revisions.
+  - **Chapters:** what goes into Chapter I (CITC's required sections), II and III, the diagrams panels expect, and what to include in a network-focused capstone, each with a checklist.
+  - **CITC format:** a summary of the CITC *Formatting and Submission Guidelines* (3rd edition): paper and margins, headings, preliminary pages, abstract, tables, figures, equations, page numbers, appendices, APA 7 citations, the 30% similarity limit, the AI Disclosure Certificate, the hardbound copy, IP ownership, and a format check to run before printing. Rules from the guidelines are tagged 📘 with their section; everything else is general advice. If your adviser or the department gives a newer template, follow that.
+  - **Defense:** a random panel question drill (24 common questions with answer tips), presentation prep, a defense-day checklist, and how to answer the panel.
+  - **Stuck?:** what to do when your adviser isn't replying, a groupmate isn't contributing, your title is rejected, you can't find studies, you fell behind, and more.
+  - **Calculators:** Slovin's sample size (with the worked formula), Likert weighted mean with interpretation, the overall mean of several items, and the 5-point interpretation scale.
+  - Search across all topics; checklist ticks are saved and included in backups. The Capstone page shows a tip for your next unfinished milestone.
 - **Progress → Report:** tasks done, focus time, on-time rate, streaks, 7-day chart, per-subject breakdown, change from last week
 - **Notes:** per-subject notes with whiteboard photos (compressed to save space)
 - **Focus timer:** Pomodoro with subject tracking, logged into your progress
