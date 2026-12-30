@@ -3,7 +3,7 @@
    Privacy: everything you enter is stored in this browser's IndexedDB on this device only.
    The page's Content-Security-Policy blocks requests to any other website. */
 
-const APP_VERSION = '1.13'; // keep the last number equal to CACHE in sw.js (semtrack-v13)
+const APP_VERSION = '1.14'; // keep the last number equal to CACHE in sw.js (semtrack-v14)
 
 // ---------- small helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -147,7 +147,7 @@ let saveTimer = null;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 250); }
 function flushSave() { clearTimeout(saveTimer); if (S) DB.set('state', S).catch(e => { console.error(e); toast('⚠️ Could not save. Storage may be full.'); }); }
 
-const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'classes', classId: '', classTab: 'stream', classAllDone: false, backTo: null, progTab: 'grades', notesSubject: '', resSubject: '', capTab: 'overview', msOpen: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '', cgTab: 'steps', cgQuery: '', cgOpen: '', cgQ: -1, cgShow: false, sl: { N: '', e: '5' }, lk: { f: ['', '', '', '', ''], set: 'agree', means: '' } };
+const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'classes', classId: '', classTab: 'stream', classAllDone: false, backTo: null, progTab: 'grades', notesSubject: '', resSubject: '', capTab: 'overview', msOpen: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '', navDir: '', cgTab: 'steps', cgQuery: '', cgOpen: '', cgQ: -1, cgShow: false, sl: { N: '', e: '5' }, lk: { f: ['', '', '', '', ''], set: 'agree', means: '' } };
 
 // ---------- lookups ----------
 const subj = id => S.subjects.find(s => s.id === id);
@@ -382,8 +382,10 @@ const motionOK = () => !reduceMotion.matches;
 function animateView() {
   const v = $('#view');
   [...v.children].forEach((el, i) => el.style.setProperty('--i', Math.min(i, 12)));
-  v.classList.remove('enter'); void v.offsetWidth;
+  v.classList.remove('enter', 'push', 'pop'); void v.offsetWidth;
   v.classList.add('enter');
+  if (UI.navDir) { v.classList.add(UI.navDir); const L = $('.large'); L.classList.remove('push', 'pop'); void L.offsetWidth; L.classList.add(UI.navDir); }
+  UI.navDir = '';
   const t = $('#title');
   t.classList.remove('title-in'); void t.offsetWidth; t.classList.add('title-in');
   countUp(v);
@@ -429,10 +431,17 @@ function confetti() {
 // iOS Safari only shows :active press styles when a touch listener exists
 document.addEventListener('touchstart', () => {}, { passive: true });
 
+function backTarget() {
+  const v = UI.view;
+  return v === 'class' ? 'schedule' : UI.backTo && UI.backTo !== v ? UI.backTo : 'more';
+}
 function render(opts = {}) {
   const v = UI.view;
-  $('#view').classList.remove('enter');
-  $('#title').textContent = v === 'class' ? (subj(UI.classId)?.code || 'Class') : TITLES[v];
+  $('#view').classList.remove('enter', 'push', 'pop');
+  const title = v === 'class' ? (subj(UI.classId)?.code || 'Class') : TITLES[v];
+  $('#title').textContent = title;
+  $('#mini').textContent = title;
+  if (SUBPAGES.includes(v)) { const to = backTarget(); $('#back-label').textContent = to === 'class' ? (subj(UI.classId)?.code || 'Class') : TITLES[to]; }
   $('#subtitle').textContent = v === 'home'
     ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
     : '';
@@ -440,14 +449,37 @@ function render(opts = {}) {
   $('#back').hidden = !SUBPAGES.includes(v);
   $('#view').innerHTML = VIEWS[v]();
   if (opts.anim && motionOK()) animateView();
+  UI.navDir = '';
   const tab = v === 'class' ? 'schedule' : SUBPAGES.includes(v) ? 'more' : (v === 'more' ? 'more' : v);
   const backTab = UI.backTo === 'class' || v === 'class' ? 'schedule' : UI.backTo && !SUBPAGES.includes(UI.backTo) ? UI.backTo : null;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === (SUBPAGES.includes(v) && backTab ? backTab : tab)));
   $('#fab').hidden = !['home', 'tasks', 'schedule', 'notes'].includes(v) && !(v === 'progress' && UI.progTab === 'grades') && !(v === 'class' && UI.classTab !== 'info');
   if (v === 'backup') fillStorageEstimate();
+  placeSegPills();
+  updateScrolled();
   updateBadge();
 }
+// iPhone-style segmented controls: a white pill slides from the old choice to the new one.
+const segPrev = {};
+function placeSegPills() {
+  $$('#view .seg').forEach((seg, i) => {
+    const on = seg.querySelector('button.on');
+    if (!on) return;
+    const key = UI.view + ':' + i, pill = document.createElement('i');
+    pill.className = 'seg-pill'; seg.prepend(pill); seg.classList.add('has-pill');
+    const to = { x: on.offsetLeft, w: on.offsetWidth }, from = segPrev[key];
+    const set = r => { pill.style.width = r.w + 'px'; pill.style.transform = `translateX(${r.x}px)`; };
+    if (from && motionOK() && (from.x !== to.x || from.w !== to.w)) { set(from); void pill.offsetWidth; pill.classList.add('slide'); void pill.offsetWidth; set(to); }
+    else set(to);
+    segPrev[key] = to;
+  });
+}
+// The large title scrolls away; a small title fades into the glass bar.
+function updateScrolled() { document.body.classList.toggle('scrolled', window.scrollY > 34); }
+window.addEventListener('scroll', updateScrolled, { passive: true });
+window.addEventListener('resize', () => placeSegPills());
 function go(v, track = true) {
+  if (!UI.navDir) UI.navDir = track && SUBPAGES.includes(v) && v !== UI.view ? 'push' : '';
   if (track && SUBPAGES.includes(v) && v !== UI.view) UI.backTo = UI.view; // remember where a sub-page was opened from
   if (!SUBPAGES.includes(v)) UI.backTo = null;
   UI.view = v; render({ anim: true }); window.scrollTo(0, 0);
@@ -1348,7 +1380,8 @@ function viewMore() {
       ['about', '🔒', 'Privacy', 'Where your data is stored'],
     ]],
   ];
-  return groups.map(([g, items]) => `<div class="sec">${g}</div><div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" ${v === 'gc' ? 'data-act="gc-open"' : `data-act="go" data-go="${v}"`}><span class="ico">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>`).join('') +
+  const tint = { notes: '#ff9f0a', focus: '#ff375f', resources: '#30b0c7', tools: '#5e5ce6', capguide: '#34c759', gc: '#0a84ff', settings: '#8e8e93', backup: '#007aff', about: '#30d158' };
+  return groups.map(([g, items]) => `<div class="sec">${g}</div><div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" ${v === 'gc' ? 'data-act="gc-open"' : `data-act="go" data-go="${v}"`}><span class="ico" style="--c:${tint[v]}">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>`).join('') +
     `<p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION} · works offline</p>`;
 }
 
@@ -3079,7 +3112,7 @@ function applyTheme() {
   const t = S.settings.theme;
   const dark = t === 'dark' || (t === 'auto' && darkMQ.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  $('meta[name="theme-color"]').setAttribute('content', dark ? '#0e1015' : '#f3f4f8');
+  $('meta[name="theme-color"]').setAttribute('content', dark ? '#000000' : '#f2f2f7');
 }
 darkMQ.addEventListener?.('change', () => S && applyTheme());
 
@@ -3088,9 +3121,10 @@ const ACT = {
   go: el => go(el.dataset.go),
   back: () => {
     const v = UI.view;
-    const to = v === 'class' ? 'schedule' : UI.backTo && UI.backTo !== v ? UI.backTo : 'more';
+    const to = backTarget();
     if (to === 'schedule') UI.schedMode = 'classes';
     UI.backTo = to === 'class' ? 'schedule' : null;
+    UI.navDir = 'pop';
     go(to, false);
   },
   fab: () => ({ class: () => (UI.classTab === 'grades' ? gradeForm(UI.classId) : taskForm(null, { subjectId: UI.classId })), home: taskForm, tasks: taskForm, schedule: () => (UI.schedMode === 'attend' ? attendanceForm() : classForm()), notes: noteForm, progress: gradeForm })[UI.view]?.(),

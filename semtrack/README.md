@@ -102,7 +102,7 @@ Find it under **Classes → Attendance**. Record **Absent**, **Late** or **Excus
 ## 🔄 Updating the app later
 
 If you change any file:
-1. Open `sw.js` and bump the version, e.g. `semtrack-v13` → `semtrack-v14`. Also change `APP_VERSION` at the top of `app.js` to match (`1.14`).
+1. Open `sw.js` and bump the version, e.g. `semtrack-v14` → `semtrack-v15`. Also change `APP_VERSION` at the top of `app.js` to match (`1.15`).
 2. Upload the changed files to the same folder in the GitHub repository.
 3. Wait about a minute, then open the app on iPhone with internet on. It checks for updates each time it comes on screen and refreshes itself within a few seconds (it waits if a form is open).
 
@@ -110,7 +110,7 @@ If an iPhone is still on a version from before automatic updates (v1 or v2), swi
 
 Your data is not affected by updates.
 
-**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.13*. The last number matches the `semtrack-v13` cache in `sw.js`.
+**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.14*. The last number matches the `semtrack-v14` cache in `sw.js`.
 
 ## 💻 Test on the laptop (optional)
 
@@ -127,6 +127,17 @@ Then open http://localhost:8000. Data entered on the laptop stays in the laptop'
 ## 🏫 Google Classroom sync (optional)
 
 Imports assignments, quizzes and due dates from your Classroom classes as tasks, marks them done when you turn them in, and collects recent announcements in an inbox so you can turn them into tasks. Setup takes about 15 minutes, once: see **[CLASSROOM-SETUP.md](CLASSROOM-SETUP.md)**.
+
+## 🎨 Look and feel (v1.14)
+
+SemTrack follows the style of Apple's own iPhone apps:
+
+- **Large titles** that scroll away under a frosted-glass bar, where a small title fades in.
+- **Back buttons** say where they go (‹ More, ‹ Classes, ‹ IT325). Sub-pages slide in from the right, and Back slides them out.
+- **Frosted glass** tab bar, sheets with a blurred backdrop, and a dark glass toast.
+- **iPhone colors** (blue accent, true black in dark mode), bold subject colors on chips and class cards, and colored icon tiles in More.
+- **Motion:** the segmented-control pill slides between choices, sheets open with a spring, cards press down when tapped, numbers count up.
+- If iPhone **Reduce Motion** is on, the animations are turned off.
 
 ## Features
 
