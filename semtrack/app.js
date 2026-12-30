@@ -147,7 +147,7 @@ let saveTimer = null;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 250); }
 function flushSave() { clearTimeout(saveTimer); if (S) DB.set('state', S).catch(e => { console.error(e); toast('⚠️ Could not save. Storage may be full.'); }); }
 
-const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'today', progTab: 'grades', notesSubject: '', resSubject: '', capAllConsults: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '' };
+const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'classes', classId: '', classTab: 'stream', classAllDone: false, backTo: null, progTab: 'grades', notesSubject: '', resSubject: '', capAllConsults: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '' };
 
 // ---------- lookups ----------
 const subj = id => S.subjects.find(s => s.id === id);
@@ -373,8 +373,8 @@ async function shareOrDownload(filename, text, mime, preferShare) {
 }
 
 // ---------- rendering ----------
-const TITLES = { classinfo: 'Class info', tools: 'Networking tools', resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Schedule', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
-const SUBPAGES = ['notes', 'classinfo', 'tools', 'focus', 'resources', 'settings', 'backup', 'about'];
+const TITLES = { class: 'Class', classinfo: 'Class info', tools: 'Networking tools', resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Classes', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
+const SUBPAGES = ['class', 'notes', 'classinfo', 'tools', 'focus', 'resources', 'settings', 'backup', 'about'];
 
 // ---------- motion ----------
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -432,7 +432,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 function render(opts = {}) {
   const v = UI.view;
   $('#view').classList.remove('enter');
-  $('#title').textContent = TITLES[v];
+  $('#title').textContent = v === 'class' ? (subj(UI.classId)?.code || 'Class') : TITLES[v];
   $('#subtitle').textContent = v === 'home'
     ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
     : '';
@@ -440,13 +440,18 @@ function render(opts = {}) {
   $('#back').hidden = !SUBPAGES.includes(v);
   $('#view').innerHTML = VIEWS[v]();
   if (opts.anim && motionOK()) animateView();
-  const tab = SUBPAGES.includes(v) ? 'more' : v;
-  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
-  $('#fab').hidden = !['home', 'tasks', 'schedule', 'notes'].includes(v) && !(v === 'progress' && UI.progTab === 'grades');
+  const tab = v === 'class' ? 'schedule' : SUBPAGES.includes(v) ? 'more' : (v === 'more' ? 'more' : v);
+  const backTab = UI.backTo === 'class' || v === 'class' ? 'schedule' : null;
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === (SUBPAGES.includes(v) && backTab ? backTab : tab)));
+  $('#fab').hidden = !['home', 'tasks', 'schedule', 'notes'].includes(v) && !(v === 'progress' && UI.progTab === 'grades') && !(v === 'class' && UI.classTab !== 'info');
   if (v === 'backup') fillStorageEstimate();
   updateBadge();
 }
-function go(v) { UI.view = v; render({ anim: true }); window.scrollTo(0, 0); }
+function go(v, track = true) {
+  if (track && SUBPAGES.includes(v) && v !== UI.view) UI.backTo = UI.view; // remember where a sub-page was opened from
+  if (!SUBPAGES.includes(v)) UI.backTo = null;
+  UI.view = v; render({ anim: true }); window.scrollTo(0, 0);
+}
 
 // ----- Home -----
 function viewHome() {
@@ -478,8 +483,8 @@ function viewHome() {
 
   // today's classes
   const today = classesOn(now.getDay());
-  html += `<div class="card"><h3>Today's classes <button class="link" data-act="go" data-go="schedule">See all</button></h3>`;
-  html += today.length ? classList(today, true) : `<p class="small muted">${S.classes.length ? 'No classes today 🎉' : 'Add your class schedule in the Schedule tab.'}</p>`;
+  html += `<div class="card"><h3>Today's classes <button class="link" data-act="sched-open" data-v="today">See all</button></h3>`;
+  html += today.length ? classList(today, true) : `<p class="small muted">${S.classes.length ? 'No classes today 🎉' : 'Add your class times in Classes → Week.'}</p>`;
   html += `</div>`;
 
   // upcoming tasks
@@ -496,12 +501,12 @@ function viewHome() {
   </div>`;
 
   // subjects
-  html += `<div class="card"><h3>Subjects <button class="link" data-act="go" data-go="classinfo">Class info</button></h3>${S.subjects.map(s => {
+  html += `<div class="card"><h3>Classes <button class="link" data-act="sched-open" data-v="classes">Open classes</button></h3>${S.subjects.map(s => {
     const ts = S.tasks.filter(t => t.subjectId === s.id);
     const d = ts.filter(t => t.done).length;
     const pct = ts.length ? Math.round((d / ts.length) * 100) : 0;
     const g = overallGrade(s.id);
-    return `<div class="subj" style="--c:${s.color}" data-act="subj-tasks" data-id="${s.id}">
+    return `<div class="subj" style="--c:${s.color}" data-act="class-open" data-id="${s.id}">
       <div class="row"><span class="tag">${esc(s.code)}</span><span class="grow small ellip">${esc(s.name)}</span><b class="small ${g == null ? '' : gradeClass(g)}">${fmtGrade(g, true)}</b></div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="tiny muted" style="margin-top:4px">${ts.length ? `${d}/${ts.length} tasks done` : 'No tasks yet'}</div>
@@ -643,7 +648,8 @@ function classList(list, withStatus) {
 
 function viewSchedule() {
   const m = UI.schedMode;
-  const seg = `<div class="seg">${[['today', 'Today'], ['week', 'Week'], ['attend', 'Attendance']].map(([k, l]) => `<button class="${m === k ? 'on' : ''}" data-act="sched-mode" data-v="${k}">${l}</button>`).join('')}</div>`;
+  const seg = `<div class="seg">${[['classes', 'Classes'], ['today', 'Today'], ['week', 'Week'], ['attend', 'Attendance']].map(([k, l]) => `<button class="${m === k ? 'on' : ''}" data-act="sched-mode" data-v="${k}">${l}</button>`).join('')}</div>`;
+  if (m === 'classes') return seg + classesGrid();
   if (m === 'attend') return seg + viewAttendance();
   if (!S.classes.length) return seg + emptyState('🗓️', 'No classes yet', 'Tap + to add your classes. You can pick several days at once.');
   const now = new Date();
@@ -872,19 +878,7 @@ function viewGrades() {
       Based on ${G.counted} of ${plural(S.subjects.length, 'subject')} (${G.tu} units).</p>`;
   }
   html += `</div><p class="hint">USTP grading (Student Handbook 2023): 3.00 (75%) is the lowest passing grade. 3.25–3.50 is Conditional, 3.75 or lower is Failed. Tap a subject to see scores or edit how it's computed.</p>`;
-  html += S.subjects.map(s => {
-    const o = overallGrade(s.id);
-    const n = S.grades.filter(g => g.subjectId === s.id).length;
-    const desc = o == null ? '' : ustp(o).d;
-    return `<div class="card" style="--c:${s.color}" data-act="grade-detail" data-id="${s.id}">
-      <div class="row"><span class="tag">${esc(s.code)}</span><span class="grow small muted ellip">${esc(s.name)}</span><span class="chev">›</span></div>
-      <div class="row"><div class="big ${gradeClass(o)}">${fmtGrade(o)}</div>${desc ? `<span class="small ${gradeClass(o)}" style="font-weight:700">${desc}</span>` : ''}</div>
-      <div class="bar"><i style="width:${Math.min(100, o || 0)}%"></i></div>
-      <div class="chips" style="margin-top:10px">${st.periods.map(pr => { const g = periodGrade(s.id, pr); return `<span class="chip sm">${esc(pr)}: ${g == null ? '—' : fmtGrade(g, true)}</span>`; }).join('')}</div>
-      <div class="tiny muted" style="margin-top:8px">${n ? plural(n, 'score') + ' recorded' : 'No scores yet. Tap + to add one'}</div>
-      ${goalLine(s.id, n)}
-    </div>`;
-  }).join('');
+  html += S.subjects.map(gradeCard).join('');
   return html;
 }
 
@@ -1342,7 +1336,6 @@ function viewMore() {
   const lb = S.settings.lastBackup;
   const items = [
     ['notes', '📝', 'Notes', `${plural(S.notes.length, 'note')} · class notes & whiteboard photos`],
-    ['classinfo', '📇', 'Class info', 'Instructors, rooms, consultation hours & links'],
     ['tools', '🧮', 'Networking tools', 'Subnet calculator, practice quiz & IT325 flashcards'],
     ['focus', '⏱️', 'Focus timer', 'Pomodoro study sessions'],
     ['resources', '📚', 'Study resources', 'Free books, courses & videos per subject'],
@@ -1420,7 +1413,7 @@ function classInfoForm(s) {
       <label class="field"><span>Other link</span><input name="otherLink" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300" value="${esc(i.otherLink || '')}" placeholder="https://…"></label>
     </div>
     <label class="field"><span>Notes (optional)</span><textarea name="notes" rows="3" maxlength="1000" placeholder="Grading policy, uniform days, requirements…">${esc(i.notes || '')}</textarea></label>
-    <p class="tiny muted">Room and time come from your Schedule tab.</p>
+    <p class="tiny muted">Room and time come from Classes → Week.</p>
     <div class="actions"><button class="btn primary" type="submit">Save</button></div>`, {
     onSubmit: d => {
       const links = {};
@@ -1433,6 +1426,171 @@ function classInfoForm(s) {
       save(); render(); toast('Class info saved');
     },
   });
+}
+
+// ----- Classes (Google Classroom style): class cards → class page -----
+function nextMeeting(sid) {
+  const ms = meetingsOf(sid);
+  if (!ms.length) return null;
+  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  for (let add = 0; add < 8; add++) {
+    const day = (now.getDay() + add) % 7;
+    const c = ms.filter(m => m.day === day).sort((a, b) => minsOf(a.start) - minsOf(b.start))
+      .find(m => add > 0 || minsOf(m.end) > nowMin);
+    if (c) {
+      const live = add === 0 && minsOf(c.start) <= nowMin;
+      return { c, text: live ? `Now until ${fmtHM(c.end)}` : `${add === 0 ? 'Today' : add === 1 ? 'Tomorrow' : DAYS[day]} ${fmtHM(c.start)}`, live };
+    }
+  }
+  return null;
+}
+const teacherOf = s => infoOf(s).instructor || meetingsOf(s.id).find(c => c.teacher)?.teacher || '';
+const isNetSubject = s => /IT325/i.test(s.code) || /network/i.test(s.name);
+
+function classesGrid() {
+  if (!S.subjects.length) return emptyState('🏫', 'No classes yet', 'Add your subjects in More → Settings.');
+  return `<div class="cgrid">${S.subjects.map(s => {
+    const nm = nextMeeting(s.id), t = teacherOf(s);
+    const pend = S.tasks.filter(x => x.subjectId === s.id && !x.done);
+    const over = pend.filter(x => x.due && parseLocal(x.due) < new Date()).length;
+    const due = pend.filter(x => x.due).sort(byDue)[0];
+    const g = overallGrade(s.id);
+    return `<div class="ccard" style="--c:${s.color}" data-act="class-open" data-id="${s.id}">
+      <div class="cbanner">
+        <b class="ellip2">${esc(s.name)}</b>
+        <span class="small">${esc(s.code)}${t ? ' · ' + esc(t) : ''}</span>
+        <span class="cinit" aria-hidden="true">${esc(s.code.replace(/\D+/g, '').slice(-3) || s.code.slice(0, 2))}</span>
+      </div>
+      <div class="cbody">
+        ${due ? `<div class="small ellip">${parseLocal(due.due) < new Date() ? '<span class="danger">Overdue:</span>' : `<span class="muted">Due ${esc(fmtDue(parseLocal(due.due)))}:</span>`} ${esc(due.title)}</div>` : '<div class="small muted">No work due 🎉</div>'}
+        <div class="cmeta tiny muted">
+          ${nm ? `<span class="${nm.live ? 'ok' : ''}">${nm.live ? '● ' : '🕐 '}${esc(nm.text)}${nm.c.room ? ' · ' + esc(nm.c.room) : ''}</span>` : '<span>No schedule yet</span>'}
+          <span class="grow"></span>
+          ${over ? `<span class="cbadge danger">${over} overdue</span>` : pend.length ? `<span class="cbadge">${pend.length} to do</span>` : ''}
+          ${g != null ? `<b class="${gradeClass(g)}">${fmtGrade(g, true)}</b>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function classBanner(s) {
+  const t = teacherOf(s), nm = nextMeeting(s.id), gc = classroomLink(s), i = infoOf(s);
+  const links = [
+    gc && `<a class="bchip" href="${esc(gc)}" target="_blank" rel="noopener noreferrer">🏫 Classroom</a>`,
+    i.chatLink && `<a class="bchip" href="${esc(i.chatLink)}" target="_blank" rel="noopener noreferrer">💬 Group chat</a>`,
+    i.otherLink && `<a class="bchip" href="${esc(i.otherLink)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(i.otherLabel || 'Link')}</a>`,
+  ].filter(Boolean);
+  return `<div class="cbanner big" style="--c:${s.color}">
+    <b>${esc(s.name)}</b>
+    <span class="small">${esc(s.code)} · ${plural(s.units ?? 3, 'unit')}${t ? ' · ' + esc(t) : ''}</span>
+    ${nm ? `<span class="small">${nm.live ? '● ' : '🕐 '}${esc(nm.text)}${nm.c.room ? ' · ' + esc(nm.c.room) : ''}</span>` : ''}
+    ${links.length ? `<div class="blinks">${links.join('')}</div>` : ''}
+  </div>`;
+}
+
+function classStream(s) {
+  const now = new Date();
+  const pend = S.tasks.filter(t => t.subjectId === s.id && !t.done).sort(byDue);
+  const anns = S.gc.inbox.filter(a => a.sid === s.id).sort((a, b) => b.at - a.at);
+  const notes = S.notes.filter(n => n.subjectId === s.id).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3);
+  const st = attendanceStats(s.id);
+  const recent = S.tasks.filter(t => t.subjectId === s.id && t.done && t.doneAt && now - t.doneAt < 14 * DAY_MS).sort((a, b) => b.doneAt - a.doneAt).slice(0, 3);
+  let html = `<div class="card upcoming"><h3>Upcoming <button class="link" data-act="class-tab" data-v="work">View all</button></h3>
+    ${pend.length ? pend.slice(0, 3).map(taskItem).join('') : '<p class="small muted">Woohoo, no work due soon!</p>'}
+  </div>`;
+  const tools = [
+    capstoneSubject()?.id === s.id && `<button class="row-btn" data-act="cap-open"><span class="ico">🎓</span><span class="grow"><b>Capstone toolkit</b><small>Chapters, consultations, defense countdown</small></span><span class="chev">›</span></button>`,
+    isNetSubject(s) && `<button class="row-btn" data-act="go" data-go="tools"><span class="ico">🧮</span><span class="grow"><b>Networking tools</b><small>Subnet calculator, practice quiz, flashcards</small></span><span class="chev">›</span></button>`,
+    `<button class="row-btn" data-act="ci-res" data-id="${s.id}"><span class="ico">📚</span><span class="grow"><b>Study resources</b><small>Free books, courses & videos</small></span><span class="chev">›</span></button>`,
+  ].filter(Boolean);
+  html += `<div class="card">${tools.join('')}</div>`;
+  if (anns.length) html += `<div class="sec">Classroom announcements</div>` + anns.map(a => `<div class="card ann" style="--c:${s.color}">
+      <div class="row"><span class="ann-av">📢</span><div class="grow"><b class="small">${esc(teacherOf(s) || 'Your teacher')}</b><div class="tiny muted">${fmtDate(new Date(a.at))}</div></div></div>
+      <div class="ann-text">${esc(a.text)}</div>
+      <div class="btn-row"><button class="btn small primary" data-act="gc-ann-task" data-id="${esc(a.id)}">+ Add as task</button>${a.link ? `<a class="btn small" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''}<button class="btn small" data-act="cl-ann-dismiss" data-id="${esc(a.id)}">Dismiss</button></div>
+    </div>`).join('');
+  if (st.status !== 'unknown' || S.attendance.some(r => r.subjectId === s.id)) html += `<div class="card alert ${st.status === 'ok' ? 'info' : st.status === 'warn' ? 'warn' : ''}" data-act="att-detail" data-id="${s.id}"><span class="ico">📋</span><div class="grow"><b>Attendance</b><div class="small muted">${attendanceShort(st)}</div></div><span class="chev">›</span></div>`;
+  html += `<div class="card"><h3>Notes <button class="link" data-act="ci-notes" data-id="${s.id}">All notes</button></h3>
+    ${notes.length ? notes.map(n => `<div class="srow" data-act="edit-note" data-id="${n.id}"><span>📝</span><span class="grow small ellip">${esc(n.title || 'Untitled')}</span><span class="tiny muted">${fmtDate(new Date(n.updatedAt))}</span></div>`).join('')
+      : `<p class="small muted">No notes yet. <button class="link" data-act="cl-note" data-id="${s.id}">Write one</button></p>`}
+  </div>`;
+  if (recent.length) html += `<div class="card"><h3>Recently finished</h3>${recent.map(taskItem).join('')}</div>`;
+  return html;
+}
+
+function classWork(s) {
+  const all = S.tasks.filter(t => t.subjectId === s.id);
+  const pend = all.filter(t => !t.done).sort(byDue);
+  const done = all.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const now = new Date();
+  const groups = [
+    ['Overdue', pend.filter(t => t.due && parseLocal(t.due) < now)],
+    ['This week', pend.filter(t => t.due && parseLocal(t.due) >= now && parseLocal(t.due) - now < 7 * DAY_MS)],
+    ['Later', pend.filter(t => t.due && parseLocal(t.due) - now >= 7 * DAY_MS)],
+    ['No due date', pend.filter(t => !t.due)],
+  ].filter(([, l]) => l.length);
+  if (!all.length) return emptyState('📚', 'No classwork yet', 'Tap + to add an assignment, quiz or project for this class.');
+  let html = groups.map(([l, list]) => `<div class="sec ${l === 'Overdue' ? 'danger' : ''}">${l} · ${list.length}</div><div class="card">${list.map(taskItem).join('')}</div>`).join('')
+    || '<div class="card"><p class="small muted">All caught up 🎉</p></div>';
+  if (done.length) {
+    const shown = UI.classAllDone ? done : done.slice(0, 5);
+    html += `<div class="sec">Done · ${done.length}</div><div class="card">${shown.map(taskItem).join('')}
+      ${done.length > 5 ? `<button class="btn link" data-act="cl-done-all">${UI.classAllDone ? 'Show fewer' : `Show all ${done.length}`}</button>` : ''}</div>`;
+  }
+  return html;
+}
+
+function gradeCard(s) {
+  const st = S.settings, o = overallGrade(s.id);
+  const n = S.grades.filter(g => g.subjectId === s.id).length;
+  const desc = o == null ? '' : ustp(o).d;
+  return `<div class="card" style="--c:${s.color}" data-act="grade-detail" data-id="${s.id}">
+      <div class="row"><span class="tag">${esc(s.code)}</span><span class="grow small muted ellip">${esc(s.name)}</span><span class="chev">›</span></div>
+      <div class="row"><div class="big ${gradeClass(o)}">${fmtGrade(o)}</div>${desc ? `<span class="small ${gradeClass(o)}" style="font-weight:700">${desc}</span>` : ''}</div>
+      <div class="bar"><i style="width:${Math.min(100, o || 0)}%"></i></div>
+      <div class="chips" style="margin-top:10px">${st.periods.map(pr => { const g = periodGrade(s.id, pr); return `<span class="chip sm">${esc(pr)}: ${g == null ? '—' : fmtGrade(g, true)}</span>`; }).join('')}</div>
+      <div class="tiny muted" style="margin-top:8px">${n ? plural(n, 'score') + ' recorded' : 'No scores yet. Tap + to add one'}</div>
+      ${goalLine(s.id, n)}
+    </div>`;
+}
+function classGrades(s) {
+  const list = S.grades.filter(g => g.subjectId === s.id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return gradeCard(s) + `<div class="card"><h3>Scores <button class="link" data-act="grade-detail" data-id="${s.id}">Details & weights</button></h3>
+    ${list.length ? list.slice(0, 8).map(g => `<div class="srow"><span class="grow small ellip"><b>${esc(g.label)}</b> <span class="muted">· ${esc(g.period)} · ${esc(g.component)}</span></span><b class="small ${gradeClass(g.total ? (g.score / g.total) * 100 : null)}">${+g.score}/${+g.total}</b></div>`).join('')
+      : '<p class="small muted">Tap + to record a quiz, lab or exam score.</p>'}
+  </div>`;
+}
+
+function classInfoTab(s) {
+  const i = infoOf(s), ms = meetingsOf(s.id), t = teacherOf(s);
+  const rows = [
+    ['👤', 'Instructor', t ? esc(t) : '<span class="muted">Not set</span>'],
+    ['✉️', 'Contact', i.contact ? esc(i.contact) : '<span class="muted">Not set</span>'],
+    ['🕐', 'Consultation hours', i.consult ? esc(i.consult) : '<span class="muted">Not set</span>'],
+    ['📍', 'Schedule', ms.length ? ms.map(c => `${DAYS[c.day]} ${fmtHM(c.start)}–${fmtHM(c.end)}${c.room ? ' · ' + esc(c.room) : ''}`).join('<br>') : '<span class="muted">Add it in Classes → Week</span>'],
+    i.notes && ['📝', 'Notes', esc(i.notes).replace(/\n/g, '<br>')],
+  ].filter(Boolean);
+  return `<div class="card ci" style="--c:${s.color}">
+      <h3>About this class <button class="link" data-act="ci-edit" data-id="${s.id}">Edit</button></h3>
+      ${rows.map(([ico, l, v]) => `<div class="ci-row"><span class="ci-ico">${ico}</span><div class="grow"><div class="tiny muted">${l}</div><div class="small">${v}</div></div></div>`).join('')}
+    </div>
+    <div class="card"><h3>Links <button class="link" data-act="ci-edit" data-id="${s.id}">Edit</button></h3>
+      ${[['🏫', 'Google Classroom', classroomLink(s)], ['💬', 'Group chat', i.chatLink], ['🔗', i.otherLabel || 'Other link', i.otherLink]].map(([ico, l, u]) => u
+        ? `<a class="row-btn" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span class="ico">${ico}</span><span class="grow"><b>${esc(l)}</b><small class="ellip">${esc(u.replace(/^https?:\/\//, ''))}</small></span><span class="chev">↗</span></a>`
+        : `<button class="row-btn" data-act="ci-edit" data-id="${s.id}"><span class="ico">${ico}</span><span class="grow"><b>${esc(l)}</b><small>Tap to add</small></span><span class="chev">+</span></button>`).join('')}
+    </div>
+    <div class="card"><div class="srow"><span class="grow small muted">Units</span><b class="small">${s.units ?? 3}</b></div>
+      <div class="srow"><span class="grow small muted">Grade formula</span><b class="small">${esc(formulaLabel(s.id))}</b></div>
+      <button class="btn link small" data-act="edit-subject" data-id="${s.id}">Edit subject name, code & color</button></div>`;
+}
+
+function viewClass() {
+  const s = subj(UI.classId);
+  if (!s) { UI.view = 'schedule'; UI.schedMode = 'classes'; return viewSchedule(); }
+  const tab = UI.classTab;
+  const seg = `<div class="seg">${[['stream', 'Stream'], ['work', 'Classwork'], ['grades', 'Grades'], ['info', 'Info']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="class-tab" data-v="${k}">${l}</button>`).join('')}</div>`;
+  return classBanner(s) + seg + (tab === 'work' ? classWork(s) : tab === 'grades' ? classGrades(s) : tab === 'info' ? classInfoTab(s) : classStream(s));
 }
 
 // ----- Networking tools (IT325): subnet calculator, practice quiz, flashcards -----
@@ -2131,7 +2289,7 @@ function viewAbout() {
     <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION}</p>`;
 }
 
-const VIEWS = { classinfo: viewClassInfo, tools: viewTools, resources: viewResources, home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
+const VIEWS = { class: viewClass, classinfo: viewClassInfo, tools: viewTools, resources: viewResources, home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
 
 // ---------- Google Classroom sync ----------
 // Read-only. Your phone talks straight to Google: sign-in happens on Google's own page, and the
@@ -2472,8 +2630,14 @@ darkMQ.addEventListener?.('change', () => S && applyTheme());
 // ---------- actions (event delegation) ----------
 const ACT = {
   go: el => go(el.dataset.go),
-  back: () => go('more'),
-  fab: () => ({ home: taskForm, tasks: taskForm, schedule: () => (UI.schedMode === 'attend' ? attendanceForm() : classForm()), notes: noteForm, progress: gradeForm })[UI.view]?.(),
+  back: () => {
+    const v = UI.view;
+    const to = v === 'class' ? 'schedule' : UI.backTo && UI.backTo !== v ? UI.backTo : 'more';
+    if (to === 'schedule') UI.schedMode = 'classes';
+    UI.backTo = to === 'class' ? 'schedule' : null;
+    go(to, false);
+  },
+  fab: () => ({ class: () => (UI.classTab === 'grades' ? gradeForm(UI.classId) : taskForm(null, { subjectId: UI.classId })), home: taskForm, tasks: taskForm, schedule: () => (UI.schedMode === 'attend' ? attendanceForm() : classForm()), notes: noteForm, progress: gradeForm })[UI.view]?.(),
   'close-sheet': closeSheet,
 
   'toggle-task': el => {
@@ -2526,6 +2690,12 @@ const ACT = {
   'task-subj': el => { UI.taskSubject = el.dataset.v; render({ anim: true }); },
   'subj-tasks': el => { UI.taskSubject = el.dataset.id; UI.taskFilter = 'pending'; go('tasks'); },
 
+  'class-open': el => { UI.classId = el.dataset.id; UI.classTab = 'stream'; UI.classAllDone = false; go('class'); },
+  'class-tab': el => { UI.classTab = el.dataset.v; render({ anim: true }); },
+  'cl-ann-dismiss': el => { S.gc.inbox = S.gc.inbox.filter(a => a.id !== el.dataset.id); save(); render(); },
+  'cl-note': el => { UI.notesSubject = el.dataset.id; noteForm(); },
+  'cl-done-all': () => { UI.classAllDone = !UI.classAllDone; render(); },
+  'sched-open': el => { UI.schedMode = el.dataset.v; go('schedule'); },
   'sched-mode': el => { UI.schedMode = el.dataset.v; render({ anim: true }); },
   'att-open': () => { UI.schedMode = 'attend'; go('schedule'); },
   'att-add': el => { const go2 = () => attendanceForm(el.dataset.id, el.dataset.type); if (sheetOpen()) { closeSheet(); setTimeout(go2, 280); } else go2(); },

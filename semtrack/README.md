@@ -42,7 +42,7 @@ iPhone apps can't be installed from a laptop without a Mac, so the app files nee
 3. From now on, **always open SemTrack from the Home Screen icon**. It works offline, even in airplane mode.
 
 ### 4. Recommended first steps in the app
-1. **Schedule tab → +**: add your classes. You can pick several days at once.
+1. **Classes tab → Week → +**: add your classes. You can pick several days at once.
 2. **Progress → Grades →** tap a subject **→ Edit weights**: enter how each instructor computes the grade, and pick the final grade formula (⅓ Midterm + ⅔ Final, or ½ + ½) that was agreed in class.
 3. **More → Settings → Subjects**: check the **units** of each subject (default is 3). They're used for the GPA.
 4. **More → Settings**:
@@ -80,14 +80,14 @@ iPhone apps can't be installed from a laptop without a Mac, so the app files nee
 
 ## 📋 Attendance rules used (USTP Student Handbook 2023, Chapter 8)
 
-Find it under **Schedule → Attendance**. Record **Absent**, **Late** or **Excused** for each subject.
+Find it under **Classes → Attendance**. Record **Absent**, **Late** or **Excused** for each subject.
 
 - **D/F (Dropped with Failure)** happens when your absences are **more than 17% of the subject's contact hours**, or after **3 consecutive weeks** of unexcused absences.
-- **Contact hours** = your weekly class hours from the Schedule × **18 weeks** (the handbook says a semester has at least 18 weeks; you can change this in Settings). Example: a 3-hour class once a week = 54 h, so the limit is 9.2 h, which is about 3 meetings.
+- **Contact hours** = your weekly class hours from Classes → Week × **18 weeks** (the handbook says a semester has at least 18 weeks; you can change this in Settings). Example: a 3-hour class once a week = 54 h, so the limit is 9.2 h, which is about 3 meetings.
 - **Late** = arriving after 25% of the class period has passed. **3 lates = 1 absence.**
 - **Excused** (illness with a medical certificate, calamity, approved university activity) is **not counted** by default. Turn on *Count excused absences* in Settings if your instructor counts them.
 - The card turns **yellow** after you've used 60% of the allowance and **red** at the limit. Home shows an **Attendance warning** too.
-- Add every class to your **Schedule** first, or the app can't work out the limit.
+- Add every class to **Classes → Week** first, or the app can't work out the limit.
 
 ---
 
@@ -130,10 +130,12 @@ Imports assignments, quizzes and due dates from your Classroom classes as tasks,
 
 - **Home:** greeting, study streak, overdue and due-soon alerts, today's classes (NOW / NEXT), up-next tasks, weekly stats, per-subject progress, Capstone progress
 - **Tasks:** add, edit and complete tasks with subject, type, priority, due date and notes; grouped as Overdue / Today / Tomorrow / This week / Later; filter by subject
-- **Schedule:** Today and Week views; add one class on several days at once
-- **Schedule → Attendance:** absences, lates and excused absences per subject, with warnings before the USTP 17% / 3-week D/F limits
+- **Classes → Today / Week:** timetable views; add one class on several days at once
+- **Classes → Attendance:** absences, lates and excused absences per subject, with warnings before the USTP 17% / 3-week D/F limits
 - **Progress → Grades:** weighted grades per period and overall, editable components and weights, 1.00–5.00 display (or percentage), pass/fail color
-- **More → Class info:** one card per subject with the instructor, contact, consultation hours, schedule and room (taken from the Schedule tab), notes, and one-tap buttons for Google Classroom (filled in automatically from Classroom sync), the group chat and one extra link. Also reachable from **Class info** on Today's Subjects card.
+- **Classes tab (Google Classroom style):** a colored banner card per subject showing the instructor, next meeting (● when it's happening now), the next item due, overdue/to-do count and current grade. The tab also holds **Today**, **Week** and **Attendance**, which used to be the Schedule tab.
+  - **Tap a class** to open its page: a banner with Classroom and group chat buttons, then **Stream** (upcoming work, Classroom announcements, attendance, notes, and shortcuts to the Capstone toolkit, Networking tools and Study resources), **Classwork** (overdue / this week / later / done), **Grades** (grade, goal and scores) and **Info** (instructor, contact, consultation hours, schedule, links). The **+** button adds a task, or a score on Grades, for that class.
+  - The Classroom link fills in automatically from Classroom sync; room and time come from Classes → Week.
 - **More → Networking tools (IT325):**
   - **Subnet calc:** type `192.168.10.77/26` or `192.168.10.77 255.255.255.192`, or tap a /prefix chip. It shows the network, first and last usable host, broadcast, usable hosts, mask, wildcard (for ACLs and OSPF), class and private/public, the binary with the network bits highlighted, and the block-size steps to work it out by hand.
   - **Practice:** endless random subnetting questions (network, broadcast, first and last host, hosts per prefix, mask, wildcard, smallest subnet for N hosts). Each answer comes with the worked steps, and score and streak are tracked.
