@@ -3,7 +3,7 @@
    Privacy: everything you enter is stored in this browser's IndexedDB on this device only.
    The page's Content-Security-Policy blocks requests to any other website. */
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.13'; // keep the last number equal to CACHE in sw.js (semtrack-v13)
 
 // ---------- small helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -373,7 +373,7 @@ async function shareOrDownload(filename, text, mime, preferShare) {
 }
 
 // ---------- rendering ----------
-const TITLES = { capguide: 'Capstone guide', class: 'Class', classinfo: 'Class info', tools: 'Networking tools', resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Classes', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
+const TITLES = { capguide: 'Capstone guide', class: 'Class', classinfo: 'Class info', tools: 'Networking tools', resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Classes', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus timer', settings: 'Settings', backup: 'Backup & restore', about: 'Privacy' };
 const SUBPAGES = ['class', 'capguide', 'notes', 'classinfo', 'tools', 'focus', 'resources', 'settings', 'backup', 'about'];
 
 // ---------- motion ----------
@@ -498,7 +498,7 @@ function viewHome() {
 
   // upcoming tasks
   const upcoming = pending.filter(t => t.due).sort(byDue).slice(0, 5);
-  html += `<div class="card"><h3>Up next <button class="link" data-act="go" data-go="tasks">All tasks</button></h3>`;
+  html += `<div class="card"><h3>Up next <button class="link" data-act="go" data-go="tasks">See all</button></h3>`;
   html += upcoming.length ? upcoming.map(taskItem).join('') : `<p class="small muted">Nothing due. Tap + to add a task.</p>`;
   html += `<button class="btn link small focus-link" data-act="go" data-go="focus">⏱️ Start a focus session</button></div>`;
 
@@ -526,7 +526,7 @@ function taskItem(t) {
 function viewTasks() {
   const f = UI.taskFilter, sf = UI.taskSubject;
   const seg = `<div class="seg">${[['pending', 'To do'], ['done', 'Done'], ['all', 'All']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="task-filter" data-v="${k}">${l}</button>`).join('')}</div>`;
-  const chips = `<div class="hchips"><button class="chip ${!sf ? 'on' : ''}" data-act="task-subj" data-v="">All subjects</button>${S.subjects.map(s => `<button class="chip ${sf === s.id ? 'on' : ''}" style="--c:${s.color}" data-act="task-subj" data-v="${s.id}">${esc(s.code)}</button>`).join('')}</div>`;
+  const chips = `<div class="hchips"><button class="chip ${!sf ? 'on' : ''}" data-act="task-subj" data-v="">All</button>${S.subjects.map(s => `<button class="chip ${sf === s.id ? 'on' : ''}" style="--c:${s.color}" data-act="task-subj" data-v="${s.id}">${esc(s.code)}</button>`).join('')}</div>`;
   let list = S.tasks.filter(t => (f === 'all' || (f === 'done' ? t.done : !t.done)) && (!sf || t.subjectId === sf));
   const bar = gcBar();
   if (!list.length) {
@@ -747,8 +747,10 @@ function attendanceShort(st) {
   return `${plural(st.meetingsLeft, 'meeting')} left`;
 }
 
+// A folded "how it works" row for rules that used to sit as a paragraph above a page.
+const ruleNote = (title, body) => `<details class="rule"><summary><span>ⓘ</span> ${title}<span class="chev">›</span></summary><p>${body}</p></details>`;
 function viewAttendance() {
-  return `<p class="hint">USTP rule (Student Handbook Ch. 8): absences of more than <b>17%</b> of a subject's contact hours, or <b>3 weeks in a row</b> of unexcused absences, mean <b>D/F</b>. 3 lates = 1 absence. Contact hours = your Schedule × ${S.settings.semWeeks} weeks.</p>`
+  return ruleNote('How absences are counted', `USTP rule (Student Handbook Ch. 8): absences of more than <b>17%</b> of a subject's contact hours, or <b>3 weeks in a row</b> of unexcused absences, mean <b>D/F</b>. 3 lates = 1 absence. Contact hours = your Schedule × ${S.settings.semWeeks} weeks.`)
     + S.subjects.map(s => {
       const st = attendanceStats(s.id);
       const c = attColor(st);
@@ -858,7 +860,7 @@ function viewGrades() {
         : G.allPassing ? `Dean's List needs 1.75 or better (you're ${(G.gpa - 1.75).toFixed(2)} away).` : 'Dean\'s List needs no grade below 3.00 in any subject.'}
       Based on ${G.counted} of ${plural(S.subjects.length, 'subject')} (${G.tu} units).</p>`;
   }
-  html += `</div><p class="hint">USTP grading (Student Handbook 2023): 3.00 (75%) is the lowest passing grade. 3.25–3.50 is Conditional, 3.75 or lower is Failed. Tap a subject to see scores or edit how it's computed.</p>`;
+  html += `</div>` + ruleNote('How USTP grades work', `USTP grading (Student Handbook 2023): 3.00 (75%) is the lowest passing grade. 3.25–3.50 is Conditional, 3.75 or lower is Failed. Tap a subject to see scores or edit how it's computed.`);
   html += S.subjects.map(gradeCard).join('');
   return html;
 }
@@ -1086,10 +1088,10 @@ function viewCapstone() {
           <div class="bar"><i style="width:${p}%"></i></div>
           <div class="tiny muted">${n ? `<span class="warn">${plural(n, 'revision')} to fix</span>` : c.revs.length ? '✓ All revisions done' : 'No revision notes'}${c.status === 'review' && c.sentAt ? ` · with adviser for ${plural(Math.max(0, dayDiff(now, new Date(c.sentAt))), 'day')}` : ''}</div>
         </div>`;
-      }).join('') || '<p class="small muted">No chapters yet.</p>'}
+      }).join('') || '<p class="small muted">No chapters yet. Add one below.</p>'}
       <form class="inline-form" data-form="add-ch"><input name="name" placeholder="Add a chapter or section…" maxlength="80" required><button class="btn small primary" type="submit">Add</button></form>
     </div>
-    <p class="tiny muted cap-hint">Tap a chapter to change its status, add revision notes from your adviser or panel, or read how to write it.</p>`;
+    <p class="hint intro">Tap a chapter to change its status, add revision notes from your adviser or panel, or read how to write it.</p>`;
     return html;
   }
 
@@ -1106,7 +1108,7 @@ function viewCapstone() {
   // overview: project, quick numbers, guide, dates, milestones
   const pendingTasks = cs ? S.tasks.filter(t => t.subjectId === cs.id && !t.done).length : 0;
   html += `<div class="card" style="--c:${col}">
-      <div class="row"><span class="tag">${esc(cs?.code || 'Capstone')}</span><span class="grow"></span><button class="link small" data-act="cap-info">Edit</button></div>
+      <div class="row"><span class="tag">${esc(cs?.code || 'Capstone')}</span><span class="grow"></span><button class="link" data-act="cap-info">Edit</button></div>
       <h2 class="cap-title">${C.title ? esc(C.title) : '<span class="muted">Untitled project</span>'}</h2>
       <p class="small muted">${C.adviser ? 'Adviser: <b style="color:var(--text)">' + esc(C.adviser) + '</b>' : '<button class="link" data-act="cap-info">+ Add your title, adviser and group</button>'}</p>
       ${C.members ? `<p class="tiny muted" style="margin-top:4px">👥 ${esc(C.members)}</p>` : ''}
@@ -1144,7 +1146,7 @@ function viewCapstone() {
         <button class="check ${m.done ? 'on' : ''}" data-act="ms-toggle" data-id="${m.id}" aria-label="Toggle milestone"></button>
         <div class="grow"><div class="label">${esc(m.label)}</div>${m.done && m.doneAt ? `<div class="tiny muted">Done ${fmtDate(new Date(m.doneAt))}</div>` : ''}</div>
         <button class="x" data-act="ms-del" data-id="${m.id}" aria-label="Delete milestone">✕</button>
-      </div>`).join('') || '<p class="small muted">No milestones yet.</p>'}
+      </div>`).join('') || '<p class="small muted">No milestones yet. Add one below.</p>'}
       <form class="inline-form" data-form="add-ms"><input name="label" placeholder="Add a milestone…" maxlength="80" required><button class="btn small primary" type="submit">Add</button></form>
       </div></details>`;
   return html;
@@ -1306,13 +1308,13 @@ function viewReport() {
   const next7 = pending.filter(t => { const d = parseLocal(t.due); return d >= now && d - now < 7 * DAY_MS; }).length;
   const overdue = pending.filter(t => parseLocal(t.due) < now).length;
   const endShown = new Date(w.end - 1);
-  return `<p class="hint">Week of ${fmtDate(w.start)} – ${fmtDate(endShown)} · ▲▼ = change from last week</p>
+  return `<p class="hint intro">Week of ${fmtDate(w.start)} – ${fmtDate(endShown)} · ▲▼ = change from last week</p>
     <div class="stats">
-      <div class="stat"><b class="count">${w.done}</b><span>tasks done</span>${delta(w.done, lw.done)}</div>
+      <div class="stat"><b class="count">${w.done}</b><span>${w.done === 1 ? 'task' : 'tasks'} done</span>${delta(w.done, lw.done)}</div>
       <div class="stat"><b>${fmtMin(w.minutes)}</b><span>focus time</span>${delta(w.minutes, lw.minutes, fmtMin)}</div>
       <div class="stat"><b class="count">${w.onTimePct == null ? '—' : w.onTimePct + '%'}</b><span>on time</span></div>
     </div>
-    <div class="card"><h3>Streak</h3><div class="row"><div class="grow"><div class="big" style="margin:0"><span class="${st.cur ? 'flame' : ''}">🔥</span> <span class="count">${st.cur}</span></div><div class="small muted">current ${st.cur === 1 ? 'day' : 'days'}</div></div><div class="grow"><div class="big" style="margin:0">🏆 <span class="count">${st.best}</span></div><div class="small muted">best streak</div></div></div></div>
+    <div class="card"><h3>Streak</h3><div class="row"><div class="grow"><div class="big" style="margin:0"><span class="${st.cur ? 'flame' : ''}">🔥</span> <span class="count">${st.cur}</span></div><div class="small muted">${st.cur === 1 ? 'day' : 'days'} in a row</div></div><div class="grow"><div class="big" style="margin:0">🏆 <span class="count">${st.best}</span></div><div class="small muted">best streak</div></div></div></div>
     <div class="card"><h3>Focus · last 7 days</h3>
       <div class="chart">${days.map(x => `<div class="col ${x.today ? 'today' : ''}"><em>${x.minutes ? fmtMin(x.minutes) : ''}</em><i style="height:${(x.minutes / maxM) * 100}%"></i><span>${x.today ? 'Today' : DAYS[x.d.getDay()]}</span></div>`).join('')}</div>
       <p class="small muted" style="margin-top:10px">Tasks completed: ${days.map(x => x.tasks).reduce((a, b) => a + b, 0)} in the last 7 days</p>
@@ -1369,7 +1371,7 @@ const meetingsOf = sid => S.classes.filter(c => c.subjectId === sid).sort((a, b)
 
 function viewClassInfo() {
   if (!S.subjects.length) return emptyState('📇', 'No subjects yet', 'Add your subjects in Settings first.');
-  return `<p class="small muted" style="margin:0 4px 12px">Your instructors, rooms, consultation hours and class links in one place. Tap <b>Edit</b> on a subject to fill it in during the first week.</p>` +
+  return `<p class="hint intro">Your instructors, rooms, consultation hours and class links in one place. Tap <b>Edit</b> on a subject to fill it in during the first week.</p>` +
     S.subjects.map(s => {
       const i = infoOf(s), ms = meetingsOf(s.id);
       const teacher = i.instructor || ms.find(c => c.teacher)?.teacher || '';
@@ -1498,8 +1500,8 @@ function classStream(s) {
   const notes = S.notes.filter(n => n.subjectId === s.id).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3);
   const st = attendanceStats(s.id);
   const recent = S.tasks.filter(t => t.subjectId === s.id && t.done && t.doneAt && now - t.doneAt < 14 * DAY_MS).sort((a, b) => b.doneAt - a.doneAt).slice(0, 3);
-  let html = `<div class="card upcoming"><h3>Upcoming <button class="link" data-act="class-tab" data-v="work">View all</button></h3>
-    ${pend.length ? pend.slice(0, 3).map(taskItem).join('') : '<p class="small muted">Woohoo, no work due soon!</p>'}
+  let html = `<div class="card upcoming"><h3>Upcoming <button class="link" data-act="class-tab" data-v="work">See all</button></h3>
+    ${pend.length ? pend.slice(0, 3).map(taskItem).join('') : '<p class="small muted">Nothing due soon. Tap + to add a task.</p>'}
   </div>`;
   const tools = [
     capstoneSubject()?.id === s.id && `<button class="row-btn" data-act="cap-open"><span class="ico">🎓</span><span class="grow"><b>Capstone toolkit</b><small>Chapters, consultations, defense countdown</small></span><span class="chev">›</span></button>`,
@@ -1514,7 +1516,7 @@ function classStream(s) {
       <div class="btn-row"><button class="btn small primary" data-act="gc-ann-task" data-id="${esc(a.id)}">+ Add as task</button>${a.link ? `<a class="btn small" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''}<button class="btn small" data-act="cl-ann-dismiss" data-id="${esc(a.id)}">Dismiss</button></div>
     </div>`).join('');
   if (st.status !== 'unknown' || S.attendance.some(r => r.subjectId === s.id)) html += `<div class="card alert ${st.status === 'ok' ? 'info' : st.status === 'warn' ? 'warn' : ''}" data-act="att-detail" data-id="${s.id}"><span class="ico">📋</span><div class="grow"><b>Attendance</b><div class="small muted">${attendanceShort(st)}</div></div><span class="chev">›</span></div>`;
-  html += `<div class="card"><h3>Notes <button class="link" data-act="ci-notes" data-id="${s.id}">All notes</button></h3>
+  html += `<div class="card"><h3>Notes <button class="link" data-act="ci-notes" data-id="${s.id}">See all</button></h3>
     ${notes.length ? notes.map(n => `<div class="srow" data-act="edit-note" data-id="${n.id}"><span>📝</span><span class="grow small ellip">${esc(n.title || 'Untitled')}</span><span class="tiny muted">${fmtDate(new Date(n.updatedAt))}</span></div>`).join('')
       : `<p class="small muted">No notes yet. <button class="link" data-act="cl-note" data-id="${s.id}">Write one</button></p>`}
   </div>`;
@@ -1991,7 +1993,7 @@ function viewResources() {
       <button type="button" class="btn small" data-act="res-add" data-id="${s.id}" style="margin-top:10px">+ Add your own link</button>
     </div>`;
   }).join('');
-  return chips + `<p class="hint">Everything here is free and legal. Links open in Safari and need internet. Avoid sites offering “free PDFs” of paid books: they're pirated and often carry malware.</p>` + cards;
+  return chips + `<p class="hint intro">Everything here is free and legal. Links open in Safari and need internet. Avoid sites offering “free PDFs” of paid books: they're pirated and often carry malware.</p>` + cards;
 }
 function linkForm(sid) {
   openSheet('Add a link', `
@@ -2272,8 +2274,8 @@ async function fillStorageEstimate() {
   try {
     const persisted = await navigator.storage?.persisted?.();
     const est = await navigator.storage?.estimate?.();
-    const mb = est ? (est.usage / 1048576).toFixed(1) : '?';
-    el.textContent = `About ${mb} MB used on this device.${persisted ? ' Storage is marked as persistent.' : ''}`;
+    const u = est?.usage, size = u == null ? '?' : u < 1048576 ? Math.max(1, Math.round(u / 1024)) + ' KB' : (u / 1048576).toFixed(1) + ' MB';
+    el.textContent = `About ${size} used on this device.${persisted ? ' Storage is marked as persistent.' : ''}`;
   } catch { el.textContent = 'Storage info is not available.'; }
 }
 
@@ -2299,11 +2301,11 @@ function viewAbout() {
 const CG_TABS = [['steps', 'Roadmap'], ['chapters', 'Chapters'], ['citc', 'CITC format'], ['defense', 'Defense'], ['help', 'Stuck?'], ['calc', 'Calculators']];
 const cgL = (id, label) => `<button class="link" data-act="cg-open" data-id="${id}">${label}</button>`;
 const CG_INTRO = {
-  steps: '<p class="small muted cg-intro">The usual path through Capstone 1, from forming a group to the approved proposal. Your syllabus and adviser set the real dates.</p>',
-  chapters: '<p class="small muted cg-intro">What goes into each proposal chapter. Rules from the CITC guidelines are tagged 📘; the rest is general advice used by most IT capstones.</p>',
-  citc: '<p class="small muted cg-intro">📘 Summary of the CITC Formatting and Submission Guidelines (3rd edition). If your adviser or the department gives a newer template, follow that.</p>',
-  defense: '<p class="small muted cg-intro">Preparing for your title or proposal defense, and the questions panels ask most.</p>',
-  help: '<p class="small muted cg-intro">Common capstone problems and what to do about them.</p>',
+  steps: '<p class="hint intro">The usual path through Capstone 1, from forming a group to the approved proposal. Your syllabus and adviser set the real dates.</p>',
+  chapters: '<p class="hint intro">What goes into each proposal chapter. Rules from the CITC guidelines are tagged 📘; the rest is general advice used by most IT capstones.</p>',
+  citc: '<p class="hint intro">📘 Summary of the CITC Formatting and Submission Guidelines (3rd edition). If your adviser or the department gives a newer template, follow that.</p>',
+  defense: '<p class="hint intro">Preparing for your title or proposal defense, and the questions panels ask most.</p>',
+  help: '<p class="hint intro">Common capstone problems and what to do about them.</p>',
 };
 const CG = [
   // ---------- Roadmap ----------
@@ -2713,7 +2715,7 @@ function cgOut() {
   if (q) {
     const words = q.split(/\s+/);
     const hits = CG.filter(t => words.every(w => cgText(t).includes(w)));
-    return hits.length ? `<p class="tiny muted cg-intro">${plural(hits.length, 'topic')} found</p>` + hits.map(t => cgTopic(t, hits.length <= 2)).join('')
+    return hits.length ? `<p class="hint intro">${plural(hits.length, 'topic')} found</p>` + hits.map(t => cgTopic(t, hits.length <= 2)).join('')
       : `<div class="card"><p class="small muted">Nothing found for “${esc(UI.cgQuery)}”. Try a shorter word, like “margin” or “objective”.</p></div>`;
   }
   const tab = UI.cgTab;

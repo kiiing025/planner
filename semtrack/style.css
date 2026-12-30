@@ -480,7 +480,6 @@ a.row-btn small{display:block;max-width:100%}
 .cg-search{margin-bottom:10px}
 .cg-search input{border-radius:999px;padding-left:16px;background:var(--card)}
 .cg-tabs{margin-bottom:10px}
-.cg-intro{margin:0 4px 10px}
 .cg{background:var(--card);border-radius:var(--r);margin-bottom:10px;box-shadow:var(--shadow);scroll-margin-top:96px;overflow:hidden}
 .cg summary{display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;list-style:none;-webkit-user-select:none;user-select:none}
 .cg summary::-webkit-details-marker{display:none}
@@ -525,5 +524,14 @@ a.row-btn small{display:block;max-width:100%}
 .captabs .cl-n.warn-n,.captabs .chip.on .cl-n.warn-n{background:var(--warn);color:#fff}
 button.stat{text-align:left;width:100%}
 button.stat:active{transform:scale(.97)}
-.cap-hint{margin:0 4px 12px}
 .ms-card .cg-body{padding-top:2px}
+
+/* ----- Shared: page intros and folded rule notes ----- */
+.hint.intro{margin:0 4px 12px;line-height:1.45}
+.rule{margin:0 0 12px;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);font-size:13px;color:var(--muted)}
+.rule summary{display:flex;align-items:center;gap:8px;padding:10px 14px;list-style:none;cursor:pointer;font-weight:600;color:var(--text);-webkit-user-select:none;user-select:none}
+.rule summary::-webkit-details-marker{display:none}
+.rule summary>span:first-child{color:var(--accent);font-size:15px}
+.rule summary .chev{margin-left:auto;font-size:18px;transition:transform .2s}
+.rule[open] summary .chev{transform:rotate(90deg)}
+.rule p{margin:0;padding:0 14px 12px;line-height:1.45}
