@@ -147,7 +147,7 @@ let saveTimer = null;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 250); }
 function flushSave() { clearTimeout(saveTimer); if (S) DB.set('state', S).catch(e => { console.error(e); toast('⚠️ Could not save. Storage may be full.'); }); }
 
-const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'classes', classId: '', classTab: 'stream', classAllDone: false, backTo: null, progTab: 'grades', notesSubject: '', resSubject: '', capAllConsults: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '', cgTab: 'steps', cgQuery: '', cgOpen: '', cgQ: -1, cgShow: false, sl: { N: '', e: '5' }, lk: { f: ['', '', '', '', ''], set: 'agree', means: '' } };
+const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'classes', classId: '', classTab: 'stream', classAllDone: false, backTo: null, progTab: 'grades', notesSubject: '', resSubject: '', capTab: 'overview', msOpen: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '', cgTab: 'steps', cgQuery: '', cgOpen: '', cgQ: -1, cgShow: false, sl: { N: '', e: '5' }, lk: { f: ['', '', '', '', ''], set: 'agree', means: '' } };
 
 // ---------- lookups ----------
 const subj = id => S.subjects.find(s => s.id === id);
@@ -1064,16 +1064,48 @@ function countdownCard(x, act) {
 function viewCapstone() {
   const cs = capstoneSubject(), col = capColor(), C = S.cap;
   const done = S.capstone.filter(m => m.done).length;
-  const msPct = S.capstone.length ? Math.round((done / S.capstone.length) * 100) : 0;
-  const pendingTasks = cs ? S.tasks.filter(t => t.subjectId === cs.id && !t.done).length : 0;
   const approved = C.chapters.filter(c => c.status === 'approved').length;
   const revs = C.chapters.reduce((a, c) => a + openRevs(c), 0);
   const last = capLastConsult();
   const sinceLast = last ? dayDiff(new Date(), parseDay(last.date)) : null;
-  const now = new Date();
+  const late = sinceLast !== null && sinceLast > 14;
+  const now = new Date(), tab = UI.capTab;
+  const tabs = `<div class="chips captabs" style="--c:${col}">${[
+    ['overview', 'Overview', ''],
+    ['chapters', 'Chapters', revs ? `<span class="cl-n">${revs}</span>` : ''],
+    ['consults', 'Consults', late ? '<span class="cl-n warn-n">!</span>' : C.consults.length ? `<span class="cl-n">${C.consults.length}</span>` : ''],
+  ].map(([k, l, n]) => `<button class="chip ${tab === k ? 'on' : ''}" data-act="cap-tab" data-v="${k}">${l}${n}</button>`).join('')}</div>`;
+  let html = tabs;
 
-  // project overview
-  let html = `<div class="card" style="--c:${col}">
+  if (tab === 'chapters') {
+    html += `<div class="card" style="--c:${col}"><h3>Chapters <span class="tiny muted">${approved}/${C.chapters.length} approved</span></h3>
+      ${C.chapters.map(c => {
+        const [k, label, p] = chStatus(c.status), n = openRevs(c);
+        return `<div class="chap" data-act="ch-open" data-id="${c.id}">
+          <div class="row"><b class="grow ellip small">${esc(c.name)}</b><span class="st st-${k}">${label}</span></div>
+          <div class="bar"><i style="width:${p}%"></i></div>
+          <div class="tiny muted">${n ? `<span class="warn">${plural(n, 'revision')} to fix</span>` : c.revs.length ? '✓ All revisions done' : 'No revision notes'}${c.status === 'review' && c.sentAt ? ` · with adviser for ${plural(Math.max(0, dayDiff(now, new Date(c.sentAt))), 'day')}` : ''}</div>
+        </div>`;
+      }).join('') || '<p class="small muted">No chapters yet.</p>'}
+      <form class="inline-form" data-form="add-ch"><input name="name" placeholder="Add a chapter or section…" maxlength="80" required><button class="btn small primary" type="submit">Add</button></form>
+    </div>
+    <p class="tiny muted cap-hint">Tap a chapter to change its status, add revision notes from your adviser or panel, or read how to write it.</p>`;
+    return html;
+  }
+
+  if (tab === 'consults') {
+    const list = [...C.consults].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+    html += `<div class="card" style="--c:${col}"><h3>Consultations <button class="link" data-act="cons-add">+ Log</button></h3>
+      ${last ? `<p class="small ${late ? 'warn' : 'muted'}" style="margin-bottom:4px">${late ? '⚠️ ' : ''}Last one ${sinceLast <= 0 ? 'today' : sinceLast === 1 ? 'yesterday' : sinceLast + ' days ago'} (${esc(last.with)})${late ? ' · time to check in with your adviser' : ''}</p>` : ''}
+      ${list.map(consultRow).join('') || '<p class="small muted">Log each meeting with your adviser: what they said and what you need to do. Action items become tasks. Consultations are often part of your capstone grade, so this is your record.</p>'}
+    </div>
+    <div class="card"><button class="row-btn" data-act="cg-open" data-id="consult"><span class="ico">📖</span><span class="grow"><b>Tips for consultations</b><small>Make every meeting with your adviser count</small></span><span class="chev">›</span></button></div>`;
+    return html;
+  }
+
+  // overview: project, quick numbers, guide, dates, milestones
+  const pendingTasks = cs ? S.tasks.filter(t => t.subjectId === cs.id && !t.done).length : 0;
+  html += `<div class="card" style="--c:${col}">
       <div class="row"><span class="tag">${esc(cs?.code || 'Capstone')}</span><span class="grow"></span><button class="link small" data-act="cap-info">Edit</button></div>
       <h2 class="cap-title">${C.title ? esc(C.title) : '<span class="muted">Untitled project</span>'}</h2>
       <p class="small muted">${C.adviser ? 'Adviser: <b style="color:var(--text)">' + esc(C.adviser) + '</b>' : '<button class="link" data-act="cap-info">+ Add your title, adviser and group</button>'}</p>
@@ -1083,14 +1115,13 @@ function viewCapstone() {
       <p class="small muted" style="margin-top:6px">${capManuscriptPct()}% · ${approved} of ${plural(C.chapters.length, 'chapter')} approved${cs ? ` · <button class="link" data-act="subj-tasks" data-id="${cs.id}">${plural(pendingTasks, 'pending task')}</button>` : ''}</p>
     </div>
     <div class="stats">
-      <div class="stat"><b class="count">${approved}/${C.chapters.length}</b><span>chapters approved</span></div>
-      <div class="stat"><b class="count ${revs ? 'warn' : ''}">${revs}</b><span>revisions to fix</span></div>
-      <div class="stat"><b class="count">${C.consults.length}</b><span>consultations</span></div>
+      <button class="stat" data-act="cap-tab" data-v="chapters"><b class="count">${approved}/${C.chapters.length}</b><span>chapters approved</span></button>
+      <button class="stat" data-act="cap-tab" data-v="chapters"><b class="count ${revs ? 'warn' : ''}">${revs}</b><span>revisions to fix</span></button>
+      <button class="stat" data-act="cap-tab" data-v="consults"><b class="count ${late ? 'warn' : ''}">${C.consults.length}</b><span>${late ? 'consults · overdue' : 'consultations'}</span></button>
     </div>`;
   const ns = cgNextStep();
   html += `<div class="card"><button class="row-btn" data-act="cg-open" data-id="${ns.topic}"><span class="ico">📖</span><span class="grow"><b>Capstone guide</b><small>${ns.label ? 'Next: ' + esc(ns.label) + ' · read the tips' : 'Advice, CITC format rules, defense prep'}</small></span><span class="chev">›</span></button></div>`;
 
-  // defense dates
   const next = capNextDate();
   html += next ? countdownCard(next, `data-act="cap-date" data-id="${next.id}"`) : '';
   const dates = [...C.dates].sort((a, b) => parseLocal(a.date) - parseLocal(b.date));
@@ -1104,38 +1135,18 @@ function viewCapstone() {
     }).join('') : '<p class="small muted">Add your title or proposal defense date to see a countdown here and on Today.</p>'}
   </div>`;
 
-  // chapters
-  html += `<div class="card" style="--c:${col}"><h3>Chapters</h3>
-    ${C.chapters.map(c => {
-      const [k, label, p] = chStatus(c.status), n = openRevs(c);
-      return `<div class="chap" data-act="ch-open" data-id="${c.id}">
-        <div class="row"><b class="grow ellip small">${esc(c.name)}</b><span class="st st-${k}">${label}</span></div>
-        <div class="bar"><i style="width:${p}%"></i></div>
-        <div class="tiny muted">${n ? `<span class="warn">${plural(n, 'revision')} to fix</span>` : c.revs.length ? '✓ All revisions done' : 'No revision notes'}${c.status === 'review' && c.sentAt ? ` · with adviser for ${plural(Math.max(0, dayDiff(now, new Date(c.sentAt))), 'day')}` : ''}</div>
-      </div>`;
-    }).join('') || '<p class="small muted">No chapters yet.</p>'}
-    <form class="inline-form" data-form="add-ch"><input name="name" placeholder="Add a chapter or section…" maxlength="80" required><button class="btn small primary" type="submit">Add</button></form>
-  </div>`;
-
-  // consultations
-  const list = [...C.consults].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
-  const shown = UI.capAllConsults ? list : list.slice(0, 4);
-  html += `<div class="card" style="--c:${col}"><h3>Consultations <button class="link" data-act="cons-add">+ Log</button></h3>
-    ${last ? `<p class="small ${sinceLast > 14 ? 'warn' : 'muted'}" style="margin-bottom:4px">${sinceLast > 14 ? '⚠️ ' : ''}Last one ${sinceLast <= 0 ? 'today' : sinceLast === 1 ? 'yesterday' : sinceLast + ' days ago'} (${esc(last.with)})${sinceLast > 14 ? ' · time to check in with your adviser' : ''}</p>` : ''}
-    ${shown.map(consultRow).join('') || '<p class="small muted">Log each meeting with your adviser: what they said and what you need to do. Action items become tasks. Consultations are often part of your capstone grade, so this is your record.</p>'}
-    ${list.length > 4 ? `<button class="btn link" data-act="cons-all">${UI.capAllConsults ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}
-  </div>`;
-
-  // milestones (original checklist)
-  html += `<div class="card" style="--c:${col}">
-      <h3>Milestones <span class="link">${msPct}%</span></h3>
+  // milestones: folded away, with progress and the next step on the closed row
+  const nextMs = S.capstone.find(m => !m.done);
+  html += `<details class="cg ms-card" id="ms-card" style="--c:${col}" ${UI.msOpen ? 'open' : ''}>
+      <summary><span class="ico">🏁</span><span class="grow"><b>Milestones</b><small>${S.capstone.length ? (nextMs ? 'Next: ' + esc(nextMs.label) : 'All done 🎉') : 'No milestones yet'}</small></span><span class="cg-n ${S.capstone.length && done === S.capstone.length ? 'ok' : ''}">${done}/${S.capstone.length}</span><span class="chev">›</span></summary>
+      <div class="cg-body">
       ${S.capstone.map(m => `<div class="ms ${m.done ? 'done' : ''}">
         <button class="check ${m.done ? 'on' : ''}" data-act="ms-toggle" data-id="${m.id}" aria-label="Toggle milestone"></button>
         <div class="grow"><div class="label">${esc(m.label)}</div>${m.done && m.doneAt ? `<div class="tiny muted">Done ${fmtDate(new Date(m.doneAt))}</div>` : ''}</div>
         <button class="x" data-act="ms-del" data-id="${m.id}" aria-label="Delete milestone">✕</button>
       </div>`).join('') || '<p class="small muted">No milestones yet.</p>'}
       <form class="inline-form" data-form="add-ms"><input name="label" placeholder="Add a milestone…" maxlength="80" required><button class="btn small primary" type="submit">Add</button></form>
-    </div>`;
+      </div></details>`;
   return html;
 }
 
@@ -3157,7 +3168,8 @@ const ACT = {
   },
 
   'prog-tab': el => { UI.progTab = el.dataset.v; render({ anim: true }); },
-  'cap-open': () => { UI.progTab = 'capstone'; go('progress'); },
+  'cap-open': el => { UI.progTab = 'capstone'; UI.capTab = el?.dataset?.v || 'overview'; go('progress'); },
+  'cap-tab': el => { UI.capTab = el.dataset.v; render({ anim: true }); window.scrollTo(0, 0); },
   'grade-detail': el => gradeDetail(el.dataset.id),
   'target-open': el => { const id = el.dataset.id; if (sheetOpen()) { closeSheet(); setTimeout(() => targetCalc(id), 280); } else targetCalc(id); },
   'target-pick': el => {
@@ -3245,7 +3257,6 @@ const ACT = {
   },
   'cons-add': () => consultForm(),
   'cons-open': el => { const c = S.cap.consults.find(x => x.id === el.dataset.id); if (c) consultForm(c); },
-  'cons-all': () => { UI.capAllConsults = !UI.capAllConsults; render(); },
   'cons-task': el => {
     const t = task(el.dataset.id);
     if (!t) return;
@@ -3493,6 +3504,7 @@ document.addEventListener('input', e => {
   const k = e.target.dataset?.input;
   if (k && INP[k]) INP[k](e.target);
 });
+document.addEventListener('toggle', e => { if (e.target.id === 'ms-card') UI.msOpen = e.target.open; }, true);
 document.addEventListener('change', e => {
   const k = e.target.dataset?.change;
   if (k && CHG[k]) CHG[k](e.target);
