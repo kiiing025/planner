@@ -347,3 +347,82 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* With Reduce Motion the splash still fades out gently instead of vanishing */
 @media (prefers-reduced-motion:reduce){.splash.hide{transition:opacity .35s ease,visibility .35s!important}}
+
+/* ---------- Capstone toolkit ---------- */
+.cap-title{font-size:19px;font-weight:800;line-height:1.3;margin:8px 0 4px;letter-spacing:-.01em}
+.cd{display:flex;align-items:center;gap:14px;cursor:pointer}
+.cd-num{flex:none;min-width:66px;text-align:center;padding:8px 6px;border-radius:14px;background:color-mix(in srgb,var(--c,var(--accent)) 14%,transparent);color:var(--c,var(--accent))}
+.cd-num b{display:block;font-size:28px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
+.cd-num span{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.cd.soon .cd-num{background:var(--c,var(--accent));color:#fff;animation:cdpulse 2.4s ease-in-out infinite}
+@keyframes cdpulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--c,var(--accent)) 45%,transparent)}50%{box-shadow:0 0 0 7px transparent}}
+.kd{display:flex;align-items:center;gap:10px;padding:9px 0;cursor:pointer}
+.kd+.kd{border-top:1px solid var(--line)}
+.kd.past{opacity:.55}
+.chap{padding:10px 0;cursor:pointer}
+.chap+.chap{border-top:1px solid var(--line)}
+.chap .bar{margin:8px 0 5px;height:6px}
+.st{flex:none;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.st-todo{background:var(--line);color:var(--muted)}
+.st-draft{background:rgba(37,99,235,.14);color:#2563eb}
+.st-review{background:rgba(124,58,237,.15);color:#7c3aed}
+.st-revise{background:rgba(217,119,6,.16);color:#d97706}
+.st-approved{background:rgba(5,150,105,.15);color:#059669}
+:root[data-theme=dark] .st-draft{color:#60a5fa}:root[data-theme=dark] .st-review{color:#a78bfa}:root[data-theme=dark] .st-revise{color:#fbbf24}:root[data-theme=dark] .st-approved{color:#34d399}
+.rev{display:flex;align-items:flex-start;gap:10px;padding:8px 0}
+.rev+.rev{border-top:1px solid var(--line)}
+.rev .check{width:24px;height:24px}
+.rev .txt{line-height:1.4;word-break:break-word}
+.rev.done .txt{color:var(--muted);text-decoration:line-through}
+.cons{padding:10px 0;cursor:pointer}
+.cons+.cons{border-top:1px solid var(--line)}
+.cons .row{margin-bottom:2px}
+.ellip2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.check-row{display:flex;align-items:flex-start;gap:10px}
+.check-row>input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--accent)}
+.check-row>span{margin:0!important}
+.kd:active,.chap:active,.cons:active{opacity:.7}
+
+/* ---------- Class info ---------- */
+.ci-name{display:block;font-size:16px;margin:6px 0 4px;line-height:1.3}
+.ci-row{display:flex;gap:10px;padding:8px 0;align-items:flex-start}
+.ci-row+.ci-row{border-top:1px solid var(--line)}
+.ci-ico{width:22px;text-align:center;flex:none;line-height:1.6}
+.ci-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ci-links .btn{width:auto;flex:1 1 auto}
+.ci-quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+
+/* ---------- Networking tools ---------- */
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.sn-head{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.sn-head b{font-size:21px;color:var(--accent)}
+.sn-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.sn-row b{font-size:15px;text-align:right}
+.sn-bin{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--line);overflow-x:auto}
+.sn-bin code{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:nowrap;margin-top:2px}
+.nb{color:var(--accent);font-weight:800}
+.sn-how{margin-top:12px;line-height:1.55}
+.sn-how code,.sn-how .nb{font-size:12px}
+.quiz-q{font-size:17px;line-height:1.45;margin:8px 0 4px}
+.quiz-res{font-size:15px;font-weight:600;margin-top:10px;line-height:1.5}
+.quiz .btn.link{margin-top:6px;padding-left:0}
+#view .quiz-res{animation:rise .35s cubic-bezier(.2,.8,.2,1)}
+.fc-top{display:flex;justify-content:space-between;align-items:center;margin:0 2px 6px}
+.fc-card{min-height:230px;display:flex;flex-direction:column;align-items:flex-start;cursor:pointer;perspective:800px}
+.fc-card.flipped{cursor:default}
+.fc-q{font-size:18px;font-weight:700;line-height:1.4;margin:12px 0}
+.fc-a{width:100%;border-top:1px dashed var(--muted);padding-top:12px;line-height:1.55;font-size:15px;animation:flipin .35s ease;transform-origin:top}
+@keyframes flipin{from{opacity:0;transform:rotateX(-60deg)}to{opacity:1;transform:none}}
+.fc-tap{margin-top:auto}
+.fc-q code,.fc-a code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em;background:var(--line);padding:1px 5px;border-radius:5px;word-break:break-word}
+.fc-btns{margin-top:2px}
+.fc-done{text-align:center}
+.fc-done .big{margin:0}
+.fc-topic{padding:8px 0;cursor:pointer}
+.fc-topic+.fc-topic{border-top:1px solid var(--line)}
+.fc-topic .bar{display:flex;height:6px;margin-top:6px}
+.fc-topic .bar i{border-radius:0}
+.fc-topic .bar i.seen{opacity:.3}
+.fc-mine{display:flex;align-items:center;gap:8px;padding:9px 0;cursor:pointer;min-width:0}
+.fc-mine+.fc-mine{border-top:1px solid var(--line)}
+.fc-topic:active,.fc-mine:active{opacity:.7}

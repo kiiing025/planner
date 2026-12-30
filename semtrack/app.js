@@ -100,7 +100,13 @@ function defaultState() {
   return {
     v: 1, createdAt: Date.now(), subjects, components,
     tasks: [], classes: [], notes: [], grades: [], sessions: [], attendance: [], links: [],
+    fc: { prog: {}, mine: [] }, quiz: { right: 0, total: 0, streak: 0, best: 0 },
     capstone: milestones.map(label => ({ id: uid(), label, done: false, doneAt: null })),
+    cap: {
+      title: '', adviser: '', members: '', dates: [], consults: [],
+      chapters: ['Chapter 1 – Introduction', 'Chapter 2 – Review of Related Literature', 'Chapter 3 – Methodology']
+        .map(name => ({ id: uid(), name, status: 'todo', revs: [], sentAt: null, updatedAt: null })),
+    },
     notified: {}, timer: null, formula: {}, targets: {},
     gc: { clientId: '', token: null, tokenExp: 0, map: {}, courses: {}, lastSync: null, inbox: [], seenAnn: {}, err: null },
     settings: {
@@ -130,6 +136,9 @@ function migrate(s) {
     if (sub.units === undefined) sub.units = 3;
   });
   s.gc = { ...d.gc, ...s.gc };
+  s.cap = { ...d.cap, ...s.cap };
+  s.fc = { ...d.fc, ...s.fc };
+  s.quiz = { ...d.quiz, ...s.quiz };
   return s;
 }
 
@@ -138,7 +147,7 @@ let saveTimer = null;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 250); }
 function flushSave() { clearTimeout(saveTimer); if (S) DB.set('state', S).catch(e => { console.error(e); toast('⚠️ Could not save. Storage may be full.'); }); }
 
-const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'today', progTab: 'grades', notesSubject: '', resSubject: '' };
+const UI = { view: 'home', taskFilter: 'pending', taskSubject: '', schedMode: 'today', progTab: 'grades', notesSubject: '', resSubject: '', capAllConsults: false, toolTab: 'subnet', snInput: '192.168.10.77/26', quiz: null, fc: null, fcTopic: '' };
 
 // ---------- lookups ----------
 const subj = id => S.subjects.find(s => s.id === id);
@@ -364,8 +373,8 @@ async function shareOrDownload(filename, text, mime, preferShare) {
 }
 
 // ---------- rendering ----------
-const TITLES = { resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Schedule', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
-const SUBPAGES = ['notes', 'focus', 'resources', 'settings', 'backup', 'about'];
+const TITLES = { classinfo: 'Class info', tools: 'Networking tools', resources: 'Study resources', home: 'Today', tasks: 'Tasks', schedule: 'Schedule', progress: 'Progress', more: 'More', notes: 'Notes', focus: 'Focus', settings: 'Settings', backup: 'Backup', about: 'Privacy' };
+const SUBPAGES = ['notes', 'classinfo', 'tools', 'focus', 'resources', 'settings', 'backup', 'about'];
 
 // ---------- motion ----------
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -464,6 +473,9 @@ function viewHome() {
   const lb = S.settings.lastBackup;
   if (hasData && (lb ? Date.now() - lb > 14 * DAY_MS : Date.now() - S.createdAt > 7 * DAY_MS)) html += `<div class="card alert info" data-act="go" data-go="backup"><span class="ico">💾</span><div class="grow"><b>Back up your data</b><div class="small muted">${lb ? 'Last backup ' + fmtDate(new Date(lb)) : 'You have never made a backup'}</div></div><span class="chev">›</span></div>`;
 
+  const nextDate = capNextDate();
+  if (nextDate) html += countdownCard(nextDate, 'data-act="cap-open"');
+
   // today's classes
   const today = classesOn(now.getDay());
   html += `<div class="card"><h3>Today's classes <button class="link" data-act="go" data-go="schedule">See all</button></h3>`;
@@ -484,7 +496,7 @@ function viewHome() {
   </div>`;
 
   // subjects
-  html += `<div class="card"><h3>Subjects</h3>${S.subjects.map(s => {
+  html += `<div class="card"><h3>Subjects <button class="link" data-act="go" data-go="classinfo">Class info</button></h3>${S.subjects.map(s => {
     const ts = S.tasks.filter(t => t.subjectId === s.id);
     const d = ts.filter(t => t.done).length;
     const pct = ts.length ? Math.round((d / ts.length) * 100) : 0;
@@ -505,6 +517,7 @@ function viewHome() {
       <h3>Capstone progress <span class="link">${Math.round((cdone / S.capstone.length) * 100)}%</span></h3>
       <div class="bar"><i style="width:${(cdone / S.capstone.length) * 100}%"></i></div>
       <p class="small muted" style="margin-top:8px">${next ? 'Next: <b style="color:var(--text)">' + esc(next.label) + '</b>' : 'All milestones complete! 🎓'}</p>
+      <p class="tiny muted" style="margin-top:4px">${S.cap.chapters.filter(c => c.status === 'approved').length}/${plural(S.cap.chapters.length, 'chapter')} approved${(r => r ? ` · <span class="warn">${plural(r, 'revision')} to fix</span>` : '')(S.cap.chapters.reduce((a, c) => a + openRevs(c), 0))}</p>
     </div>`;
   }
   html += `<button class="btn" data-act="go" data-go="focus">⏱️ Start a focus session</button>`;
@@ -591,14 +604,14 @@ function taskForm(t, draft) {
 function icsFor(t) {
   const d = parseLocal(t.due);
   const f = x => `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
-  const end = new Date(d.getTime() + 30 * 60000);
+  const end = new Date(d.getTime() + (t.mins || 30) * 60000);
   const ie = s => String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SemTrack//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
     `UID:${t.id}@semtrack.local`, `DTSTAMP:${stamp}`, `DTSTART:${f(d)}`, `DTEND:${f(end)}`,
     `SUMMARY:${ie(codeOf(t.subjectId) + ' · ' + t.title)}`, `DESCRIPTION:${ie(t.type + (t.notes ? '\n' + t.notes : ''))}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Due tomorrow', 'TRIGGER:-P1D', 'END:VALARM',
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Due in 1 hour', 'TRIGGER:-PT1H', 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${t.alarm1 || 'Due tomorrow'}`, 'TRIGGER:-P1D', 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${t.alarm2 || 'Due in 1 hour'}`, 'TRIGGER:-PT1H', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }
 
@@ -1034,19 +1047,111 @@ function weightsForm(sid) {
   });
 }
 
+// ----- Capstone toolkit: project info, defense countdown, chapters, consultations -----
+const CH_STATUS = [
+  ['todo', 'Not started', 0], ['draft', 'Writing draft', 25], ['review', 'With adviser', 50],
+  ['revise', 'Revising', 75], ['approved', 'Approved', 100],
+];
+const chStatus = k => CH_STATUS.find(x => x[0] === k) || CH_STATUS[0];
+const capChapter = id => S.cap.chapters.find(c => c.id === id);
+const openRevs = c => c.revs.filter(r => !r.done).length;
+const CAP_WITH = ['Adviser', 'Capstone instructor', 'Panel', 'Group meeting', 'Other'];
+const CAP_DATE_LABELS = ['Title defense', 'Proposal defense', 'Final defense', 'Manuscript submission', 'Consultation deadline'];
+const capColor = () => capstoneSubject()?.color || 'var(--accent)';
+const fmtLong = d => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+function capNextDate() {
+  const now = new Date();
+  return S.cap.dates.filter(x => x.date && parseLocal(x.date) >= now).sort((a, b) => parseLocal(a.date) - parseLocal(b.date))[0] || null;
+}
+function capManuscriptPct() {
+  const ch = S.cap.chapters;
+  return ch.length ? Math.round(ch.reduce((a, c) => a + chStatus(c.status)[2], 0) / ch.length) : 0;
+}
+function capLastConsult() {
+  return S.cap.consults.reduce((m, c) => (!m || c.date > m.date ? c : m), null);
+}
+// Days until a date, counted in calendar days (so 11pm tonight is "today", not "0 days").
+function countdown(d) {
+  const days = dayDiff(d, new Date());
+  return days <= 0 ? { num: '🎓', unit: 'today', text: `Today at ${fmtClock(d)}` }
+    : days === 1 ? { num: '1', unit: 'day', text: `Tomorrow at ${fmtClock(d)}` }
+    : { num: String(days), unit: 'days', text: `${fmtLong(d)} · ${fmtClock(d)}` };
+}
+function countdownCard(x, act) {
+  const d = parseLocal(x.date), cd = countdown(d), days = dayDiff(d, new Date());
+  return `<div class="card cd ${days <= 3 ? 'soon' : ''}" style="--c:${capColor()}" ${act}>
+    <div class="cd-num"><b class="${/\d/.test(cd.num) ? 'count' : ''}">${cd.num}</b><span>${cd.unit}</span></div>
+    <div class="grow"><div class="tiny muted">${days <= 0 ? 'Happening' : 'Countdown to'}</div><b>${esc(x.label)}</b><div class="small muted">${cd.text}${x.place ? ' · ' + esc(x.place) : ''}</div></div>
+    ${act.includes('cap-open') ? '<span class="chev">›</span>' : ''}
+  </div>`;
+}
+
 function viewCapstone() {
-  const cs = capstoneSubject();
+  const cs = capstoneSubject(), col = capColor(), C = S.cap;
   const done = S.capstone.filter(m => m.done).length;
-  const pct = S.capstone.length ? Math.round((done / S.capstone.length) * 100) : 0;
+  const msPct = S.capstone.length ? Math.round((done / S.capstone.length) * 100) : 0;
   const pendingTasks = cs ? S.tasks.filter(t => t.subjectId === cs.id && !t.done).length : 0;
-  return `<div class="card" style="--c:${cs?.color || 'var(--accent)'}">
-      <div class="row"><span class="tag">${esc(cs?.code || 'Capstone')}</span><span class="grow small muted ellip">${esc(cs?.name || 'Capstone project')}</span></div>
-      <div class="big count">${pct}%</div>
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      <p class="small muted" style="margin-top:8px">${done} of ${plural(S.capstone.length, 'milestone')} done${cs ? ` · <button class="link" data-act="subj-tasks" data-id="${cs.id}">${plural(pendingTasks, 'pending task')}</button>` : ''}</p>
+  const approved = C.chapters.filter(c => c.status === 'approved').length;
+  const revs = C.chapters.reduce((a, c) => a + openRevs(c), 0);
+  const last = capLastConsult();
+  const sinceLast = last ? dayDiff(new Date(), parseDay(last.date)) : null;
+  const now = new Date();
+
+  // project overview
+  let html = `<div class="card" style="--c:${col}">
+      <div class="row"><span class="tag">${esc(cs?.code || 'Capstone')}</span><span class="grow"></span><button class="link small" data-act="cap-info">Edit</button></div>
+      <h2 class="cap-title">${C.title ? esc(C.title) : '<span class="muted">Untitled project</span>'}</h2>
+      <p class="small muted">${C.adviser ? 'Adviser: <b style="color:var(--text)">' + esc(C.adviser) + '</b>' : '<button class="link" data-act="cap-info">+ Add your title, adviser and group</button>'}</p>
+      ${C.members ? `<p class="tiny muted" style="margin-top:4px">👥 ${esc(C.members)}</p>` : ''}
+      <div class="sec" style="margin:14px 0 6px">Manuscript</div>
+      <div class="bar"><i style="width:${capManuscriptPct()}%"></i></div>
+      <p class="small muted" style="margin-top:6px">${capManuscriptPct()}% · ${approved} of ${plural(C.chapters.length, 'chapter')} approved${cs ? ` · <button class="link" data-act="subj-tasks" data-id="${cs.id}">${plural(pendingTasks, 'pending task')}</button>` : ''}</p>
     </div>
-    <div class="card" style="--c:${cs?.color || 'var(--accent)'}">
-      <h3>Milestones</h3>
+    <div class="stats">
+      <div class="stat"><b class="count">${approved}/${C.chapters.length}</b><span>chapters approved</span></div>
+      <div class="stat"><b class="count ${revs ? 'warn' : ''}">${revs}</b><span>revisions to fix</span></div>
+      <div class="stat"><b class="count">${C.consults.length}</b><span>consultations</span></div>
+    </div>`;
+
+  // defense dates
+  const next = capNextDate();
+  html += next ? countdownCard(next, `data-act="cap-date" data-id="${next.id}"`) : '';
+  const dates = [...C.dates].sort((a, b) => parseLocal(a.date) - parseLocal(b.date));
+  html += `<div class="card" style="--c:${col}"><h3>Defense & key dates <button class="link" data-act="cap-date-add">+ Add</button></h3>
+    ${dates.length ? dates.map(x => {
+      const d = parseLocal(x.date), past = d < now;
+      return `<div class="kd ${past ? 'past' : ''}" data-act="cap-date" data-id="${x.id}">
+        <div class="grow"><b class="small">${esc(x.label)}</b><div class="tiny muted">${fmtLong(d)} · ${fmtClock(d)}${x.place ? ' · ' + esc(x.place) : ''}</div></div>
+        <span class="tiny ${past ? 'muted' : ''}">${past ? 'Done' : dayDiff(d, now) <= 0 ? 'Today' : 'in ' + plural(dayDiff(d, now), 'day')}</span>
+      </div>`;
+    }).join('') : '<p class="small muted">Add your title or proposal defense date to see a countdown here and on Today.</p>'}
+  </div>`;
+
+  // chapters
+  html += `<div class="card" style="--c:${col}"><h3>Chapters</h3>
+    ${C.chapters.map(c => {
+      const [k, label, p] = chStatus(c.status), n = openRevs(c);
+      return `<div class="chap" data-act="ch-open" data-id="${c.id}">
+        <div class="row"><b class="grow ellip small">${esc(c.name)}</b><span class="st st-${k}">${label}</span></div>
+        <div class="bar"><i style="width:${p}%"></i></div>
+        <div class="tiny muted">${n ? `<span class="warn">${plural(n, 'revision')} to fix</span>` : c.revs.length ? '✓ All revisions done' : 'No revision notes'}${c.status === 'review' && c.sentAt ? ` · with adviser for ${plural(Math.max(0, dayDiff(now, new Date(c.sentAt))), 'day')}` : ''}</div>
+      </div>`;
+    }).join('') || '<p class="small muted">No chapters yet.</p>'}
+    <form class="inline-form" data-form="add-ch"><input name="name" placeholder="Add a chapter or section…" maxlength="80" required><button class="btn small primary" type="submit">Add</button></form>
+  </div>`;
+
+  // consultations
+  const list = [...C.consults].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+  const shown = UI.capAllConsults ? list : list.slice(0, 4);
+  html += `<div class="card" style="--c:${col}"><h3>Consultations <button class="link" data-act="cons-add">+ Log</button></h3>
+    ${last ? `<p class="small ${sinceLast > 14 ? 'warn' : 'muted'}" style="margin-bottom:4px">${sinceLast > 14 ? '⚠️ ' : ''}Last one ${sinceLast <= 0 ? 'today' : sinceLast === 1 ? 'yesterday' : sinceLast + ' days ago'} (${esc(last.with)})${sinceLast > 14 ? ' · time to check in with your adviser' : ''}</p>` : ''}
+    ${shown.map(consultRow).join('') || '<p class="small muted">Log each meeting with your adviser: what they said and what you need to do. Action items become tasks. Consultations are often part of your capstone grade, so this is your record.</p>'}
+    ${list.length > 4 ? `<button class="btn link" data-act="cons-all">${UI.capAllConsults ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}
+  </div>`;
+
+  // milestones (original checklist)
+  html += `<div class="card" style="--c:${col}">
+      <h3>Milestones <span class="link">${msPct}%</span></h3>
       ${S.capstone.map(m => `<div class="ms ${m.done ? 'done' : ''}">
         <button class="check ${m.done ? 'on' : ''}" data-act="ms-toggle" data-id="${m.id}" aria-label="Toggle milestone"></button>
         <div class="grow"><div class="label">${esc(m.label)}</div>${m.done && m.doneAt ? `<div class="tiny muted">Done ${fmtDate(new Date(m.doneAt))}</div>` : ''}</div>
@@ -1054,6 +1159,140 @@ function viewCapstone() {
       </div>`).join('') || '<p class="small muted">No milestones yet.</p>'}
       <form class="inline-form" data-form="add-ms"><input name="label" placeholder="Add a milestone…" maxlength="80" required><button class="btn small primary" type="submit">Add</button></form>
     </div>`;
+  return html;
+}
+
+function consultTasks(c) { return (c.taskIds || []).map(task).filter(Boolean); }
+function consultRow(c) {
+  const ts = consultTasks(c), td = ts.filter(t => t.done).length, ch = capChapter(c.chapterId);
+  return `<div class="cons" data-act="cons-open" data-id="${c.id}">
+    <div class="row"><b class="small">${fmtLong(parseDay(c.date))}</b><span class="tiny muted grow">${esc(c.with)}</span>${ch ? `<span class="tag">${esc(ch.name.split(/\s+[–-]\s+/)[0])}</span>` : ''}</div>
+    ${c.feedback ? `<div class="small muted ellip2">${esc(c.feedback)}</div>` : ''}
+    ${ts.length ? `<div class="tiny ${td === ts.length ? 'ok' : 'muted'}" style="margin-top:3px">${td === ts.length ? '✓ ' : ''}${td}/${ts.length} action items done</div>` : ''}
+  </div>`;
+}
+
+function capInfoForm() {
+  const C = S.cap;
+  openSheet('Capstone project', `
+    <label class="field"><span>Project title</span><textarea name="title" rows="2" maxlength="200" placeholder="e.g. SmartQueue: A Web-Based Queueing System for…">${esc(C.title)}</textarea></label>
+    <label class="field"><span>Adviser</span><input name="adviser" maxlength="80" value="${esc(C.adviser)}" placeholder="Name of your capstone adviser"></label>
+    <label class="field"><span>Group members (optional)</span><input name="members" maxlength="200" value="${esc(C.members)}" placeholder="e.g. Ana, Ben, Carlo"></label>
+    <div class="actions"><button class="btn primary" type="submit">Save</button></div>`, {
+    onSubmit: d => {
+      Object.assign(C, { title: d.title.trim(), adviser: d.adviser.trim(), members: d.members.trim() });
+      save(); render(); toast('Project saved');
+    },
+  });
+}
+
+function capDateForm(x) {
+  const isNew = !x;
+  const v = x || { label: S.cap.dates.length ? 'Proposal defense' : 'Title defense', date: '', place: '' };
+  openSheet(isNew ? 'Add a key date' : 'Edit key date', `
+    <label class="field"><span>What</span><input name="label" list="cap-labels" required maxlength="80" value="${esc(v.label)}">
+      <datalist id="cap-labels">${CAP_DATE_LABELS.map(l => `<option value="${esc(l)}">`).join('')}</datalist></label>
+    <label class="field"><span>Date & time</span><input type="datetime-local" name="date" required value="${esc(v.date)}"></label>
+    <label class="field"><span>Room / notes (optional)</span><input name="place" maxlength="120" value="${esc(v.place || '')}" placeholder="e.g. CITC Room 301"></label>
+    <div class="actions">
+      <button class="btn primary" type="submit">${isNew ? 'Add date' : 'Save changes'}</button>
+      ${isNew ? '' : `<button type="button" class="btn" data-act="cap-date-ics" data-id="${x.id}">📅 Add to iPhone Calendar (with alarms)</button>
+      <button type="button" class="btn danger-text" data-act="cap-date-del" data-id="${x.id}">Delete date</button>`}
+    </div>`, {
+    onSubmit: d => {
+      if (!d.date) { toast('Pick a date and time'); return false; }
+      const clean = { label: d.label.trim() || 'Defense', date: d.date, place: d.place.trim() };
+      if (isNew) S.cap.dates.push({ id: uid(), ...clean }); else Object.assign(x, clean);
+      save(); render(); checkReminders();
+      const days = dayDiff(parseLocal(clean.date), new Date());
+      toast(days > 0 ? `${clean.label} in ${plural(days, 'day')}` : 'Date saved');
+    },
+  });
+}
+
+function chapterBody(c) {
+  const [k] = chStatus(c.status);
+  const consults = S.cap.consults.filter(x => x.chapterId === c.id).length;
+  const revs = [...c.revs].sort((a, b) => a.done - b.done || b.at - a.at);
+  return `<div class="field"><span>Status</span><div class="chips">${CH_STATUS.map(([sk, l]) => `<button type="button" class="chip ${sk === k ? 'on' : ''}" style="--c:${capColor()}" data-act="ch-status" data-id="${c.id}" data-v="${sk}">${l}</button>`).join('')}</div></div>
+    <div class="field"><span>Revision notes${c.revs.length ? ` · ${openRevs(c)} to fix` : ''}</span>
+      ${revs.map(r => `<div class="rev ${r.done ? 'done' : ''}" style="--c:${capColor()}">
+        <button type="button" class="check ${r.done ? 'on' : ''}" data-act="rev-toggle" data-ch="${c.id}" data-id="${r.id}" aria-label="Mark fixed"></button>
+        <div class="grow"><div class="txt small">${esc(r.text)}</div><div class="tiny muted">${r.done ? 'Fixed ' + fmtDate(new Date(r.doneAt)) : 'Added ' + fmtDate(new Date(r.at))}</div></div>
+        <button type="button" class="x" data-act="rev-del" data-ch="${c.id}" data-id="${r.id}" aria-label="Delete note">✕</button>
+      </div>`).join('') || '<p class="small muted" style="margin:0 2px 8px">Write down what your adviser or panel wants changed, then tick each one off as you fix it.</p>'}
+      <div class="inline-form" style="margin-top:6px"><input name="rev" maxlength="300" placeholder="e.g. Add 3 more local studies to RRL" enterkeyhint="done"><button class="btn small primary" type="submit">Add</button></div>
+    </div>
+    ${consults ? `<p class="tiny muted">${plural(consults, 'consultation')} logged about this chapter.</p>` : ''}
+    <label class="field" style="margin-top:12px"><span>Chapter name</span><input name="name" maxlength="80" value="${esc(c.name)}"></label>
+    <div class="actions">
+      <button type="button" class="btn" data-act="ch-done">Done</button>
+      <button type="button" class="btn danger-text" data-act="ch-del" data-id="${c.id}">Delete chapter</button>
+    </div>`;
+}
+function chapterSheet(c) {
+  openSheet(c.name, chapterBody(c), {
+    onSubmit: (d, f) => {
+      const name = d.name.trim();
+      if (name && name !== c.name) { c.name = name; $('#sheet .sheet-head h2').textContent = name; }
+      const text = (d.rev || '').trim();
+      if (text) c.revs.push({ id: uid(), text, done: false, at: Date.now(), doneAt: null });
+      c.updatedAt = Date.now();
+      save(); render(); refreshChapter(c);
+      if (text) $('input[name=rev]', f)?.focus();
+      return false;
+    },
+  });
+}
+function refreshChapter(c) { const b = $('#sheet .sheet-body'); if (b && document.body.classList.contains('sheet-open') && $('#sheet [data-act="ch-del"]')?.dataset.id === c.id) b.innerHTML = chapterBody(c); }
+
+function consultForm(c) {
+  const isNew = !c;
+  const v = c || { date: dayKey(new Date()), with: 'Adviser', chapterId: '', feedback: '' };
+  const ts = c ? consultTasks(c) : [];
+  const due = new Date(); due.setDate(due.getDate() + 7);
+  openSheet(isNew ? 'Log consultation' : 'Consultation', `
+    <div class="two">
+      <label class="field"><span>Date</span><input type="date" name="date" required value="${esc(v.date)}"></label>
+      <label class="field"><span>With</span><select name="with">${opts(CAP_WITH, v.with)}</select></label>
+    </div>
+    <label class="field"><span>About</span><select name="chapterId"><option value="">General / whole project</option>${S.cap.chapters.map(ch => `<option value="${ch.id}" ${ch.id === v.chapterId ? 'selected' : ''}>${esc(ch.name)}</option>`).join('')}</select></label>
+    <label class="field"><span>Feedback / what was discussed</span><textarea name="feedback" rows="4" maxlength="2000" placeholder="What did your adviser say?">${esc(v.feedback)}</textarea></label>
+    ${ts.length ? `<div class="field"><span>Action items</span>${ts.map(t => `<div class="rev ${t.done ? 'done' : ''}" style="--c:${colorOf(t.subjectId)}">
+        <button type="button" class="check ${t.done ? 'on' : ''}" data-act="cons-task" data-cons="${c.id}" data-id="${t.id}" aria-label="Toggle done"></button>
+        <div class="grow"><div class="txt small">${esc(t.title)}</div><div class="tiny muted">${t.done ? '✓ Done' : t.due ? fmtDue(parseLocal(t.due)) : 'No due date'}</div></div>
+      </div>`).join('')}</div>` : ''}
+    <label class="field"><span>${ts.length ? 'Add more action items' : 'Action items'} (one per line → added as ${esc(capstoneSubject()?.code || 'Capstone')} tasks)</span><textarea name="actions" rows="3" maxlength="2000" placeholder="Revise objectives in Ch. 1&#10;Find 5 related systems"></textarea></label>
+    <label class="field"><span>Action items due</span><input type="date" name="due" value="${dayKey(due)}"></label>
+    <label class="field check-row"><input type="checkbox" name="asRevs" value="yes" ${v.chapterId || isNew ? 'checked' : ''}> <span>If a chapter is picked above, also add them as its revision notes</span></label>
+    <div class="actions">
+      <button class="btn primary" type="submit">${isNew ? 'Save consultation' : 'Save changes'}</button>
+      ${isNew ? '' : `<button type="button" class="btn danger-text" data-act="cons-del" data-id="${c.id}">Delete consultation</button>`}
+    </div>`, {
+    onSubmit: d => {
+      if (!d.date) { toast('Pick the date'); return false; }
+      const items = d.actions.split('\n').map(s => s.trim().replace(/^[-•*\d.)\s]+/, '').trim()).filter(Boolean);
+      const sid = capstoneSubject()?.id || S.subjects[0]?.id;
+      if (items.length && !sid) { toast('Add a subject first'); return false; }
+      const rec = c || { id: uid(), taskIds: [], createdAt: Date.now() };
+      Object.assign(rec, { date: d.date, with: d.with, chapterId: d.chapterId, feedback: d.feedback.trim() });
+      const ch = capChapter(d.chapterId);
+      items.forEach(title => {
+        const t = { id: uid(), title: title.slice(0, 140), subjectId: sid, type: 'Project', priority: 'med', due: d.due ? d.due + 'T23:59' : '',
+          notes: `From ${rec.with.toLowerCase()} consultation on ${fmtLong(parseDay(rec.date))}${ch ? ' · ' + ch.name : ''}`, done: false, doneAt: null, createdAt: Date.now(), consultId: rec.id };
+        S.tasks.push(t); rec.taskIds.push(t.id);
+        if (ch && d.asRevs === 'yes') ch.revs.push({ id: uid(), text: title.slice(0, 300), done: false, at: Date.now(), doneAt: null, taskId: t.id });
+      });
+      if (isNew) S.cap.consults.push(rec);
+      save(); render(); checkReminders();
+      toast(items.length ? `Saved · ${plural(items.length, 'task')} added` : 'Consultation saved');
+    },
+  });
+}
+
+// A task made from a consultation action item and its revision note tick off together.
+function syncRevFromTask(t) {
+  for (const c of S.cap.chapters) for (const r of c.revs) if (r.taskId === t.id && r.done !== t.done) { r.done = t.done; r.doneAt = t.doneAt; }
 }
 
 function viewReport() {
@@ -1103,6 +1342,8 @@ function viewMore() {
   const lb = S.settings.lastBackup;
   const items = [
     ['notes', '📝', 'Notes', `${plural(S.notes.length, 'note')} · class notes & whiteboard photos`],
+    ['classinfo', '📇', 'Class info', 'Instructors, rooms, consultation hours & links'],
+    ['tools', '🧮', 'Networking tools', 'Subnet calculator, practice quiz & IT325 flashcards'],
     ['focus', '⏱️', 'Focus timer', 'Pomodoro study sessions'],
     ['resources', '📚', 'Study resources', 'Free books, courses & videos per subject'],
     ['settings', '⚙️', 'Settings', 'Subjects, grading, PIN lock, theme'],
@@ -1112,6 +1353,423 @@ function viewMore() {
   ];
   return `<div class="card">${items.map(([v, i, t, d]) => `<button class="row-btn" ${v === 'gc' ? 'data-act="gc-open"' : `data-act="go" data-go="${v}"`}><span class="ico">${i}</span><span class="grow"><b>${t}</b><small>${esc(d)}</small></span><span class="chev">›</span></button>`).join('')}</div>
     <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION} · works offline</p>`;
+}
+
+// ----- Class info cards -----
+// Normalises a pasted link; returns null if it isn't a usable http(s) URL.
+function cleanUrl(raw) {
+  let url = String(raw || '').trim();
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  try { const u = new URL(url); if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) return null; return u.href; } catch { return null; }
+}
+const infoOf = s => s.info || {};
+// The Classroom link: what the user typed, else the class mapped during Classroom sync.
+function classroomLink(s) {
+  if (infoOf(s).gcLink) return infoOf(s).gcLink;
+  const cid = Object.keys(S.gc.map).find(k => S.gc.map[k] === s.id);
+  return (cid && S.gc.courses[cid]?.link) || '';
+}
+const meetingsOf = sid => S.classes.filter(c => c.subjectId === sid).sort((a, b) => WEEK_ORDER.indexOf(a.day) - WEEK_ORDER.indexOf(b.day) || minsOf(a.start) - minsOf(b.start));
+
+function viewClassInfo() {
+  if (!S.subjects.length) return emptyState('📇', 'No subjects yet', 'Add your subjects in Settings first.');
+  return `<p class="small muted" style="margin:0 4px 12px">Your instructors, rooms, consultation hours and class links in one place. Tap <b>Edit</b> on a subject to fill it in during the first week.</p>` +
+    S.subjects.map(s => {
+      const i = infoOf(s), ms = meetingsOf(s.id);
+      const teacher = i.instructor || ms.find(c => c.teacher)?.teacher || '';
+      const gc = classroomLink(s);
+      const rows = [
+        teacher && ['👤', 'Instructor', esc(teacher)],
+        i.contact && ['✉️', 'Contact', esc(i.contact)],
+        i.consult && ['🕐', 'Consultation', esc(i.consult)],
+        ms.length && ['📍', 'Schedule', ms.map(c => `${DAYS[c.day]} ${fmtHM(c.start)}–${fmtHM(c.end)}${c.room ? ' · ' + esc(c.room) : ''}`).join('<br>')],
+        i.notes && ['📝', 'Notes', esc(i.notes).replace(/\n/g, '<br>')],
+      ].filter(Boolean);
+      const links = [
+        gc && `<a class="btn small" href="${esc(gc)}" target="_blank" rel="noopener noreferrer">🏫 Classroom</a>`,
+        i.chatLink && `<a class="btn small" href="${esc(i.chatLink)}" target="_blank" rel="noopener noreferrer">💬 Group chat</a>`,
+        i.otherLink && `<a class="btn small" href="${esc(i.otherLink)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(i.otherLabel || 'Link')}</a>`,
+      ].filter(Boolean);
+      return `<div class="card ci" style="--c:${s.color}">
+        <div class="row"><span class="tag">${esc(s.code)}</span><span class="grow"></span><button class="link small" data-act="ci-edit" data-id="${s.id}">Edit</button></div>
+        <b class="ci-name">${esc(s.name)}</b>
+        ${rows.length ? rows.map(([ico, l, v]) => `<div class="ci-row"><span class="ci-ico">${ico}</span><div class="grow"><div class="tiny muted">${l}</div><div class="small">${v}</div></div></div>`).join('')
+          : `<p class="small muted" style="margin-top:6px"><button class="link" data-act="ci-edit" data-id="${s.id}">+ Add instructor, room and links</button></p>`}
+        ${links.length ? `<div class="ci-links">${links.join('')}</div>` : ''}
+        <div class="ci-quick">
+          <button class="chip sm" data-act="subj-tasks" data-id="${s.id}">✅ Tasks</button>
+          <button class="chip sm" data-act="ci-notes" data-id="${s.id}">📝 Notes</button>
+          <button class="chip sm" data-act="ci-res" data-id="${s.id}">📚 Resources</button>
+        </div>
+      </div>`;
+    }).join('');
+}
+
+function classInfoForm(s) {
+  const i = infoOf(s);
+  const fromSync = !i.gcLink && classroomLink(s);
+  openSheet(`${s.code} class info`, `
+    <label class="field"><span>Instructor</span><input name="instructor" maxlength="80" value="${esc(i.instructor || '')}" placeholder="${esc(meetingsOf(s.id).find(c => c.teacher)?.teacher || 'e.g. Engr. Dela Cruz')}"></label>
+    <label class="field"><span>Contact (optional)</span><input name="contact" maxlength="120" value="${esc(i.contact || '')}" placeholder="How they want to be reached, e.g. Messenger"></label>
+    <label class="field"><span>Consultation hours</span><input name="consult" maxlength="120" value="${esc(i.consult || '')}" placeholder="e.g. Tue & Thu 3–5 PM, Faculty Room"></label>
+    <label class="field"><span>Google Classroom link${fromSync ? ' (found from sync)' : ''}</span><input name="gcLink" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300" value="${esc(i.gcLink || '')}" placeholder="${fromSync ? esc(fromSync) : 'https://classroom.google.com/c/…'}"></label>
+    <label class="field"><span>Group chat link</span><input name="chatLink" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300" value="${esc(i.chatLink || '')}" placeholder="e.g. https://m.me/j/…"></label>
+    <div class="two">
+      <label class="field"><span>Other link name</span><input name="otherLabel" maxlength="30" value="${esc(i.otherLabel || '')}" placeholder="e.g. Slides"></label>
+      <label class="field"><span>Other link</span><input name="otherLink" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300" value="${esc(i.otherLink || '')}" placeholder="https://…"></label>
+    </div>
+    <label class="field"><span>Notes (optional)</span><textarea name="notes" rows="3" maxlength="1000" placeholder="Grading policy, uniform days, requirements…">${esc(i.notes || '')}</textarea></label>
+    <p class="tiny muted">Room and time come from your Schedule tab.</p>
+    <div class="actions"><button class="btn primary" type="submit">Save</button></div>`, {
+    onSubmit: d => {
+      const links = {};
+      for (const k of ['gcLink', 'chatLink', 'otherLink']) {
+        const u = cleanUrl(d[k]);
+        if (u === null) { toast('One of the links doesn’t look right'); return false; }
+        links[k] = u;
+      }
+      s.info = { instructor: d.instructor.trim(), contact: d.contact.trim(), consult: d.consult.trim(), notes: d.notes.trim(), otherLabel: d.otherLabel.trim(), ...links };
+      save(); render(); toast('Class info saved');
+    },
+  });
+}
+
+// ----- Networking tools (IT325): subnet calculator, practice quiz, flashcards -----
+const ipToInt = s => {
+  const p = String(s).trim().split('.');
+  if (p.length !== 4 || p.some(x => !/^\d{1,3}$/.test(x) || +x > 255)) return null;
+  return p.reduce((a, x) => a * 256 + +x, 0);
+};
+const intToIp = n => [24, 16, 8, 0].map(b => (n >>> b) & 255).join('.');
+const maskOf = p => (p === 0 ? 0 : (0xFFFFFFFF << (32 - p)) >>> 0);
+function prefixOfMask(m) {
+  const inv = (~m) >>> 0;
+  if ((inv & (inv + 1)) !== 0) return null; // the host part must be all 1s, i.e. the mask's 1s are continuous
+  let p = 0; for (let i = 31; i >= 0; i--) if ((m >>> i) & 1) p++;
+  return p;
+}
+const ipClass = ip => { const a = ip >>> 24; return a < 128 ? 'A' : a < 192 ? 'B' : a < 224 ? 'C' : a < 240 ? 'D (multicast)' : 'E (reserved)'; };
+const classfulPrefix = ip => { const a = ip >>> 24; return a < 128 ? 8 : a < 192 ? 16 : 24; };
+function ipKind(ip) {
+  const a = ip >>> 24, b = (ip >>> 16) & 255;
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return 'Private (RFC 1918)';
+  if (a === 127) return 'Loopback';
+  if (a === 169 && b === 254) return 'Link-local (APIPA)';
+  if (a === 100 && b >= 64 && b <= 127) return 'Shared address space (CGNAT)';
+  if (a === 0) return '"This network"';
+  if (a >= 224 && a < 240) return 'Multicast';
+  if (a >= 240) return 'Reserved';
+  return 'Public';
+}
+function subnetInfo(ip, p) {
+  const mask = maskOf(p), wild = (~mask) >>> 0;
+  const net = (ip & mask) >>> 0, bc = (net | wild) >>> 0;
+  const hosts = p === 32 ? 1 : p === 31 ? 2 : 2 ** (32 - p) - 2;
+  const first = p >= 31 ? net : net + 1, last = p >= 31 ? bc : bc - 1;
+  const idx = p === 0 ? 0 : Math.floor((p - 1) / 8); // octet holding the last network bit
+  const blk = 256 - ((mask >>> (24 - 8 * idx)) & 255);
+  return { ip, p, mask, wild, net, bc, hosts, first, last, idx, blk };
+}
+function parseSubnet(str) {
+  const s = String(str || '').trim().replace(/\s+/g, ' ');
+  if (!s) return { err: '' };
+  let m, ip, p;
+  if ((m = s.match(/^([\d.]+) ?\/ ?(\d{1,2})$/))) {
+    ip = ipToInt(m[1]); p = +m[2];
+    if (p > 32) return { err: 'The prefix must be /0 to /32.' };
+  } else if ((m = s.match(/^([\d.]+)[ ,]+([\d.]+)$/))) {
+    ip = ipToInt(m[1]);
+    const mk = ipToInt(m[2]);
+    if (mk == null) return { err: 'The mask isn’t a valid dotted address.' };
+    p = prefixOfMask(mk);
+    if (p == null) return { err: 'That mask isn’t valid: its 1 bits must be continuous (e.g. 255.255.255.192).' };
+  } else if ((ip = ipToInt(s)) != null) {
+    p = classfulPrefix(ip);
+  } else return { err: 'Type an address like 192.168.10.77/26 or 192.168.10.77 255.255.255.192' };
+  if (ip == null) return { err: 'Each part of the IP address must be 0–255.' };
+  return subnetInfo(ip, p);
+}
+const ORD = ['1st', '2nd', '3rd', '4th'];
+const octetOf = (n, i) => (n >>> (24 - 8 * i)) & 255;
+function subnetSteps(r) {
+  if (r.p === 0) return 'A /0 covers every IPv4 address.';
+  if (r.p % 8 === 0) return `The mask ends exactly on an octet boundary, so the network keeps the first ${r.p / 8} octet${r.p > 8 ? 's' : ''} and sets the rest to 0; the broadcast sets the rest to 255.`;
+  const o = octetOf(r.ip, r.idx), n = octetOf(r.net, r.idx);
+  const starts = [];
+  for (let x = 0; x < 256 && starts.length < 8; x += r.blk) starts.push(x);
+  return `The interesting octet is the ${ORD[r.idx]} (mask ${octetOf(r.mask, r.idx)}). Block size = 256 − ${octetOf(r.mask, r.idx)} = <b>${r.blk}</b>, so subnets start at ${starts.join(', ')}${256 / r.blk > 8 ? ' and so on' : ''}. ` +
+    `${o} falls in the block starting at <b>${n}</b>, so the network is ${intToIp(r.net)} and the broadcast is the next block minus 1: ${intToIp(r.bc)}.`;
+}
+function binIp(n, p) {
+  let bits = '';
+  for (let i = 31; i >= 0; i--) {
+    const bit = (n >>> i) & 1, pos = 31 - i;
+    bits += (pos === 0 ? '<b class="nb">' : pos === p ? '</b>' : '') + bit + (pos % 8 === 7 && pos < 31 ? '.' : '');
+  }
+  return bits + (p === 32 ? '</b>' : '');
+}
+function subnetOut(raw) {
+  const r = parseSubnet(raw);
+  if (r.err !== undefined) return r.err ? `<p class="small danger">${esc(r.err)}</p>` : '<p class="small muted">Type an address above.</p>';
+  const row = (l, v, cls = '') => `<div class="sn-row"><span class="muted small">${l}</span><b class="mono ${cls}">${v}</b></div>`;
+  return `<div class="sn-head"><b class="mono">${intToIp(r.net)}/${r.p}</b><span class="tiny muted">Class ${ipClass(r.ip)} · ${ipKind(r.ip)}</span></div>
+    ${row('Network address', intToIp(r.net))}
+    ${row('First usable host', intToIp(r.first))}
+    ${row('Last usable host', intToIp(r.last))}
+    ${row('Broadcast address', r.p >= 31 ? '—' : intToIp(r.bc))}
+    ${row('Usable hosts', r.hosts.toLocaleString() + (r.p === 31 ? ' (point-to-point, RFC 3021)' : ''), 'ok')}
+    ${row('Subnet mask', intToIp(r.mask))}
+    ${row('Wildcard mask', intToIp(r.wild))}
+    ${row('Prefix', '/' + r.p)}
+    <div class="sn-bin"><div class="tiny muted">IP in binary (network bits highlighted)</div><code>${binIp(r.ip, r.p)}</code><div class="tiny muted" style="margin-top:4px">Mask</div><code>${binIp(r.mask, r.p)}</code></div>
+    <p class="small muted sn-how">💡 ${subnetSteps(r)}</p>`;
+}
+
+// ---------- practice quiz ----------
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+function randomIpAndPrefix() {
+  const k = rnd(0, 2);
+  if (k === 0) return [ipToInt(`10.${rnd(0, 255)}.${rnd(0, 255)}.${rnd(1, 254)}`), rnd(12, 30)];
+  if (k === 1) return [ipToInt(`172.${rnd(16, 31)}.${rnd(0, 255)}.${rnd(1, 254)}`), rnd(16, 30)];
+  return [ipToInt(`192.168.${rnd(0, 255)}.${rnd(1, 254)}`), rnd(24, 30)];
+}
+const QUIZ_TYPES = ['net', 'net', 'bc', 'bc', 'first', 'last', 'hosts', 'mask', 'wild', 'fit'];
+function makeQuestion() {
+  const type = QUIZ_TYPES[rnd(0, QUIZ_TYPES.length - 1)];
+  const [ip, p] = randomIpAndPrefix();
+  const r = subnetInfo(ip, p), a = `${intToIp(ip)}/${p}`;
+  switch (type) {
+    case 'net': return { q: `What is the <b>network address</b> of <b class="mono">${a}</b>?`, ans: intToIp(r.net), kind: 'ip', why: subnetSteps(r) };
+    case 'bc': return { q: `What is the <b>broadcast address</b> of <b class="mono">${a}</b>?`, ans: intToIp(r.bc), kind: 'ip', why: subnetSteps(r) };
+    case 'first': return { q: `What is the <b>first usable host</b> in <b class="mono">${a}</b>?`, ans: intToIp(r.first), kind: 'ip', why: subnetSteps(r) + ` First usable = network + 1.` };
+    case 'last': return { q: `What is the <b>last usable host</b> in <b class="mono">${a}</b>?`, ans: intToIp(r.last), kind: 'ip', why: subnetSteps(r) + ` Last usable = broadcast − 1.` };
+    case 'hosts': return { q: `How many <b>usable hosts</b> fit in a <b class="mono">/${p}</b> subnet?`, ans: String(r.hosts), kind: 'num', why: `${32 - p} host bits → 2<sup>${32 - p}</sup> − 2 = ${r.hosts} (minus the network and broadcast addresses).` };
+    case 'mask': return { q: `What is the <b>subnet mask</b> for <b class="mono">/${p}</b>?`, ans: intToIp(r.mask), kind: 'ip', why: `${p} ones then ${32 - p} zeros: ${binIp(r.mask, p)}` };
+    case 'wild': return { q: `What is the <b>wildcard mask</b> for <b class="mono">/${p}</b>? (used in ACLs and OSPF)`, ans: intToIp(r.wild), kind: 'ip', why: `255.255.255.255 − ${intToIp(r.mask)} = ${intToIp(r.wild)}` };
+    default: {
+      const n = [2, 5, 10, 14, 25, 30, 50, 60, 100, 120, 200, 250, 500, 1000, 2000][rnd(0, 14)] + rnd(0, 3);
+      const h = Math.ceil(Math.log2(n + 2));
+      return { q: `What is the <b>smallest subnet</b> (prefix) that fits <b>${n} hosts</b>?`, ans: '/' + (32 - h), kind: 'prefix', why: `You need 2<sup>h</sup> − 2 ≥ ${n}. h = ${h} gives ${2 ** h - 2}${h > 2 ? ` (h = ${h - 1} gives only ${2 ** (h - 1) - 2})` : ''}, so ${h} host bits → /${32 - h}.` };
+    }
+  }
+}
+function quizCorrect(q, given) {
+  const g = String(given || '').trim().replace(/\s+/g, '');
+  if (q.kind === 'ip') return ipToInt(g) != null && ipToInt(g) === ipToInt(q.ans);
+  if (q.kind === 'prefix') return g.replace(/^\//, '') === q.ans.slice(1);
+  return g.replace(/,/g, '') === q.ans;
+}
+function quizBody() {
+  const Z = S.quiz, q = UI.quiz || (UI.quiz = { ...makeQuestion(), given: null });
+  const pct = Z.total ? Math.round((Z.right / Z.total) * 100) : null;
+  return `<div class="stats">
+      <div class="stat"><b class="count">${Z.right}/${Z.total}</b><span>correct</span></div>
+      <div class="stat"><b class="count">${pct == null ? '—' : pct + '%'}</b><span>accuracy</span></div>
+      <div class="stat"><b class="count">${Z.streak}</b><span>streak · best ${Z.best}</span></div>
+    </div>
+    <div class="card quiz">
+      <div class="tiny muted">Subnetting practice</div>
+      <p class="quiz-q">${q.q}</p>
+      ${q.given == null ? `<form class="inline-form" data-form="quiz"><input name="a" class="mono" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="${q.kind === 'num' ? 'numeric' : 'decimal'}" placeholder="${q.kind === 'ip' ? 'e.g. 192.168.1.0' : q.kind === 'prefix' ? 'e.g. 26' : 'number'}" enterkeyhint="done"><button class="btn small primary" type="submit">Check</button></form>
+        <button class="btn link small" data-act="quiz-skip">Skip / show answer</button>`
+      : `<div class="quiz-res ${q.ok ? 'ok' : 'danger'}">${q.ok ? '✅ Correct!' : `❌ ${q.given ? `You wrote <b class="mono">${esc(q.given)}</b>. ` : ''}Answer: <b class="mono">${esc(q.ans)}</b>`}</div>
+        <p class="small muted sn-how">💡 ${q.why}</p>
+        <button class="btn primary" data-act="quiz-next">Next question →</button>`}
+    </div>
+    ${Z.total ? '<button class="btn link small" data-act="quiz-reset">Reset score</button>' : ''}`;
+}
+
+// ---------- flashcards ----------
+// Built-in IT325 (CCNA ENSA) deck. Text in `backticks` shows as a command.
+const FC_TOPICS = ['OSPF', 'Security', 'ACLs', 'NAT', 'WAN & VPN', 'QoS', 'Management', 'Design & Troubleshooting', 'Virtualization', 'Automation'];
+const FC_BUILTIN = [
+  ['o1', 'OSPF', 'What is the administrative distance of OSPF?', '110'],
+  ['o2', 'OSPF', 'How is the OSPF cost of an interface calculated?', 'Cost = reference bandwidth ÷ interface bandwidth. The default reference is 100 Mbps, so FastEthernet and faster links all get cost 1 unless you change it with `auto-cost reference-bandwidth`.'],
+  ['o3', 'OSPF', 'Which multicast addresses does OSPFv2 use?', '224.0.0.5 = all OSPF routers\n224.0.0.6 = all DR/BDR routers'],
+  ['o4', 'OSPF', 'Name the five OSPF packet types.', 'Hello, Database Description (DBD), Link-State Request (LSR), Link-State Update (LSU), Link-State Acknowledgment (LSAck)'],
+  ['o5', 'OSPF', 'List the OSPF neighbor states in order.', 'Down → Init → Two-Way → ExStart → Exchange → Loading → Full'],
+  ['o6', 'OSPF', 'Default OSPF Hello and Dead intervals on Ethernet?', 'Hello 10 seconds, Dead 40 seconds (4 × Hello)'],
+  ['o7', 'OSPF', 'How does a router choose its OSPF router ID?', '1. The `router-id` command\n2. Otherwise the highest IPv4 address on a loopback\n3. Otherwise the highest IPv4 address on an active physical interface'],
+  ['o8', 'OSPF', 'How are the DR and BDR elected?', 'Highest interface priority wins (default 1; priority 0 can never be DR). A tie goes to the highest router ID. The election is not preemptive.'],
+  ['o9', 'OSPF', 'Two ways to enable OSPFv2 on an interface?', '`network 10.1.1.0 0.0.0.255 area 0` in router ospf mode (wildcard match), or `ip ospf 10 area 0` directly on the interface'],
+  ['o10', 'OSPF', 'What does `passive-interface` do in OSPF?', 'Stops sending Hellos out that interface so no neighbors form there, but its network is still advertised. Use it on LAN interfaces with no routers.'],
+  ['o11', 'OSPF', 'How do you share a default route through OSPF?', 'Configure a default static route on the edge router, then `default-information originate` under router ospf.'],
+  ['o12', 'OSPF', 'What must match for two routers to become OSPF neighbors?', 'Area ID, Hello and Dead intervals, subnet and mask, authentication, and area type. Router IDs must be unique. The MTU must match to reach Full.'],
+  ['o13', 'OSPF', 'What changes with `ip ospf network point-to-point` on an Ethernet link?', 'No DR/BDR election happens, so adjacency forms faster. Good for router-to-router links.'],
+  ['o14', 'OSPF', 'Commands to verify OSPF?', '`show ip ospf neighbor`, `show ip protocols`, `show ip ospf interface`, `show ip route ospf`'],
+
+  ['s1', 'Security', 'What is the CIA triad?', 'Confidentiality, Integrity, Availability'],
+  ['s2', 'Security', 'DoS vs DDoS?', 'DoS overwhelms or crashes a service from one source. DDoS does it from many compromised hosts at once (a botnet).'],
+  ['s3', 'Security', 'Virus vs worm vs Trojan horse?', 'Virus: attaches to a program and needs user action to spread. Worm: replicates by itself across networks. Trojan: malware disguised as legitimate software.'],
+  ['s4', 'Security', 'What is an on-path (man-in-the-middle) attack?', 'An attacker secretly intercepts or alters traffic between two parties, for example by ARP spoofing.'],
+  ['s5', 'Security', 'What does AAA stand for?', 'Authentication (who are you), Authorization (what can you do), Accounting (what did you do)'],
+  ['s6', 'Security', 'Symmetric vs asymmetric encryption?', 'Symmetric: one shared key, fast (AES). Asymmetric: public/private key pair, slower (RSA), used for key exchange and digital signatures.'],
+  ['s7', 'Security', 'What do hash functions like SHA-256 provide? What does HMAC add?', 'Hashes provide integrity (any change gives a different hash). HMAC adds a secret key, so it also proves who sent it (authenticity).'],
+  ['s8', 'Security', 'Name common reconnaissance and access attacks.', 'Reconnaissance: ping sweeps, port scans, information queries. Access: password attacks, spoofing, trust exploitation, port redirection, buffer overflow, man-in-the-middle.'],
+
+  ['a1', 'ACLs', 'Standard vs extended IPv4 ACL?', 'Standard filters by source IP only (numbers 1–99, 1300–1999). Extended filters by source, destination, protocol and port (100–199, 2000–2699).'],
+  ['a2', 'ACLs', 'Where should standard and extended ACLs be placed?', 'Extended: as close to the source as possible. Standard: as close to the destination as possible.'],
+  ['a3', 'ACLs', 'What is at the end of every ACL?', 'An implicit `deny any`. Traffic not permitted by any line is dropped, so every ACL needs at least one permit.'],
+  ['a4', 'ACLs', 'How is an ACL processed?', 'Top to bottom. The first matching line is applied and the rest are skipped, so put specific lines before general ones.'],
+  ['a5', 'ACLs', 'How many ACLs can be applied to one interface?', 'One per protocol, per direction: for example one IPv4 ACL inbound and one IPv4 ACL outbound.'],
+  ['a6', 'ACLs', 'Wildcard mask for a single host and for any address?', 'Host: 0.0.0.0 (or the `host` keyword). Any: 255.255.255.255 (or the `any` keyword).'],
+  ['a7', 'ACLs', 'Command to apply ACL 101 to traffic coming into an interface?', '`ip access-group 101 in` (interface config)'],
+  ['a8', 'ACLs', 'How do you restrict which hosts can SSH/Telnet into a router?', 'Create a standard ACL, then `access-class <acl> in` under `line vty 0 15`.'],
+  ['a9', 'ACLs', 'Write an extended ACE that lets 192.168.10.0/24 browse HTTPS anywhere.', '`access-list 110 permit tcp 192.168.10.0 0.0.0.255 any eq 443`'],
+  ['a10', 'ACLs', 'Commands to check ACLs?', '`show access-lists` (shows match counters) and `show ip interface` (shows which ACL is applied where)'],
+
+  ['n1', 'NAT', 'Private IPv4 address ranges (RFC 1918)?', '10.0.0.0/8\n172.16.0.0/12 (172.16.0.0 – 172.31.255.255)\n192.168.0.0/16'],
+  ['n2', 'NAT', 'Inside local vs inside global address?', 'Inside local: the private address of an inside host. Inside global: the public address that represents it on the outside.'],
+  ['n3', 'NAT', 'Static NAT vs dynamic NAT vs PAT?', 'Static: fixed one-to-one mapping (for servers). Dynamic: one-to-one from a pool of public addresses, first come first served. PAT (NAT overload): many hosts share one public address, told apart by port numbers.'],
+  ['n4', 'NAT', 'Configure PAT using the outside interface address.', '`access-list 1 permit 192.168.1.0 0.0.0.255`\n`ip nat inside source list 1 interface g0/1 overload`\nplus `ip nat inside` / `ip nat outside` on the interfaces'],
+  ['n5', 'NAT', 'Configure static NAT for a web server.', '`ip nat inside source static 192.168.1.10 209.165.200.5` and mark the inside and outside interfaces'],
+  ['n6', 'NAT', 'Commands to verify NAT?', '`show ip nat translations`, `show ip nat statistics`; clear with `clear ip nat translation *`'],
+
+  ['w1', 'WAN & VPN', 'Site-to-site VPN vs remote-access VPN?', 'Site-to-site joins whole networks through VPN gateways; users don’t notice it. Remote-access lets one user connect, with a VPN client or clientless through a browser (SSL/TLS).'],
+  ['w2', 'WAN & VPN', 'What security services does IPsec provide?', 'Confidentiality (encryption), integrity (hashing), origin authentication, and anti-replay protection. Diffie-Hellman handles secure key exchange.'],
+  ['w3', 'WAN & VPN', 'What is GRE and why combine it with IPsec?', 'GRE is a simple tunnel that can carry multicast and routing protocol traffic but has no encryption. GRE over IPsec gets both.'],
+  ['w4', 'WAN & VPN', 'What does Diffie-Hellman do?', 'Lets two peers agree on a shared secret key over an untrusted network without ever sending the key.'],
+  ['w5', 'WAN & VPN', 'Name four WAN topologies.', 'Point-to-point, hub-and-spoke, full mesh, dual-homed'],
+  ['w6', 'WAN & VPN', 'Name common modern WAN and internet connections.', 'Dedicated: leased lines. Ethernet WAN / Metro Ethernet, MPLS. Internet-based: DSL, cable, fiber (FTTH), wireless/cellular (4G/5G), satellite.'],
+
+  ['q1', 'QoS', 'What are the three main problems QoS manages?', 'Delay (latency), jitter (variation in delay) and packet loss, plus bandwidth allocation'],
+  ['q2', 'QoS', 'Voice traffic targets?', 'One-way latency ≤ 150 ms, jitter ≤ 30 ms, packet loss ≤ 1%'],
+  ['q3', 'QoS', 'Name the three QoS models.', 'Best effort (no QoS), IntServ (reserves resources end to end with RSVP), DiffServ (classifies and marks traffic, handled hop by hop; most scalable).'],
+  ['q4', 'QoS', 'Which DSCP marking is used for voice?', 'EF (Expedited Forwarding), decimal 46'],
+  ['q5', 'QoS', 'Which queuing gives voice a strict priority queue?', 'LLQ (Low Latency Queuing): CBWFQ plus a strict priority queue'],
+  ['q6', 'QoS', 'What are traffic policing and shaping?', 'Policing drops or re-marks traffic over the rate. Shaping buffers excess traffic and sends it later, smoothing bursts.'],
+
+  ['m1', 'Management', 'CDP vs LLDP?', 'Both discover directly connected neighbors. CDP is Cisco-proprietary; LLDP is the vendor-neutral standard (IEEE 802.1AB). Enable LLDP with `lldp run`.'],
+  ['m2', 'Management', 'What is NTP and what is a stratum?', 'NTP synchronizes device clocks, which matters for logs and certificates. Stratum is the number of hops from an authoritative clock: stratum 1 servers connect directly to it.'],
+  ['m3', 'Management', 'List the syslog severity levels.', '0 Emergency, 1 Alert, 2 Critical, 3 Error, 4 Warning, 5 Notification, 6 Informational, 7 Debugging'],
+  ['m4', 'Management', 'What are the parts of SNMP and its ports?', 'Manager, agents and the MIB. UDP 161 for polling, UDP 162 for traps. SNMPv3 adds authentication and encryption.'],
+  ['m5', 'Management', 'How do you back up a config to a TFTP server?', '`copy running-config tftp:`. Restore with `copy tftp: running-config`.'],
+  ['m6', 'Management', 'How do you recover a lost router password?', 'Interrupt boot into ROMMON, set `confreg 0x2142` to skip the startup config, reboot, copy startup to running, set a new password, restore `config-register 0x2102`, save.'],
+
+  ['d1', 'Design & Troubleshooting', 'Three layers of the hierarchical network design?', 'Access (connects end devices), distribution (policy, routing between VLANs), core (fast backbone). A collapsed core merges core and distribution.'],
+  ['d2', 'Design & Troubleshooting', 'Name structured troubleshooting methods.', 'Top-down, bottom-up, divide-and-conquer, follow-the-path, substitution, comparison, educated guess'],
+  ['d3', 'Design & Troubleshooting', 'Seven steps of the general troubleshooting process?', '1 Define the problem · 2 Gather information · 3 Analyze information · 4 Eliminate possible causes · 5 Propose a hypothesis · 6 Test the hypothesis · 7 Solve and document'],
+  ['d4', 'Design & Troubleshooting', 'What is a network baseline and why record it?', 'A record of normal performance (CPU, bandwidth, errors) over time. It shows what “abnormal” looks like when troubleshooting.'],
+
+  ['v1', 'Virtualization', 'Type 1 vs Type 2 hypervisor?', 'Type 1 runs directly on hardware (bare metal, e.g. VMware ESXi). Type 2 runs on top of a host OS (e.g. VirtualBox).'],
+  ['v2', 'Virtualization', 'What does SDN separate?', 'The control plane (routing decisions) from the data plane (forwarding). A central controller makes decisions; northbound APIs talk to apps, southbound APIs (e.g. OpenFlow) talk to devices.'],
+  ['v3', 'Virtualization', 'Name the three cloud service models.', 'SaaS (software, e.g. Gmail), PaaS (platform for developers), IaaS (virtual servers and networks)'],
+
+  ['u1', 'Automation', 'Which data formats are used in network automation?', 'JSON, XML and YAML'],
+  ['u2', 'Automation', 'Write a small JSON object for a router.', '{"hostname": "R1", "interfaces": ["g0/0", "g0/1"]}\nObjects use { } with "key": value pairs; arrays use [ ].'],
+  ['u3', 'Automation', 'Which HTTP methods does a REST API use?', 'GET (read), POST (create), PUT/PATCH (update), DELETE (remove). REST is stateless and usually exchanges JSON.'],
+  ['u4', 'Automation', 'What do HTTP status codes 200, 201, 401, 404 and 500 mean?', '200 OK · 201 Created · 401 Unauthorized · 404 Not Found · 500 Internal Server Error'],
+  ['u5', 'Automation', 'Ansible vs Puppet/Chef?', 'Ansible is agentless, pushes over SSH and uses YAML playbooks. Puppet and Chef install an agent on devices (Puppet uses its own language, Chef uses Ruby).'],
+  ['u6', 'Automation', 'What is intent-based networking (IBN)?', 'You state the desired outcome (“intent”); the system turns it into configs and keeps checking the network matches. Cisco DNA Center is an example controller.'],
+];
+const FC_DAYS = [0, 1, 3, 7, 14, 30]; // days until the next review, by box 1–5
+const fcCards = () => [...FC_BUILTIN.map(([id, topic, q, a]) => ({ id, topic, q, a, builtin: true })), ...S.fc.mine];
+const fcProg = id => S.fc.prog[id];
+const fcIsDue = (c, now = Date.now()) => { const p = fcProg(c.id); return p && p.due <= now; };
+const fcText = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
+const fcTopics = () => [...new Set([...FC_TOPICS, ...S.fc.mine.map(c => c.topic)])];
+function fcStart(practice) {
+  const t = UI.fcTopic, now = Date.now();
+  const pool = fcCards().filter(c => !t || c.topic === t);
+  let queue;
+  if (practice) queue = shuffle(pool).slice(0, 15).map(c => c.id);
+  else {
+    const due = shuffle(pool.filter(c => fcIsDue(c, now)));
+    const fresh = pool.filter(c => !fcProg(c.id)).slice(0, 10);
+    queue = [...due, ...fresh].slice(0, 25).map(c => c.id);
+  }
+  UI.fc = { queue, i: 0, flipped: false, knew: 0, missed: 0, retried: {} };
+}
+function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function fcGrade(knew) {
+  const F = UI.fc, id = F.queue[F.i], p = S.fc.prog[id] || { box: 0, due: 0 };
+  if (knew) {
+    p.box = F.retried[id] ? 1 : Math.min(5, p.box + 1); // missed earlier this round → back tomorrow
+    const d = startOfDay(new Date()); d.setDate(d.getDate() + FC_DAYS[p.box]);
+    p.due = d.getTime(); F.knew++;
+  } else {
+    p.box = 1; p.due = Date.now(); F.missed++;
+    if ((F.retried[id] || 0) < 2) { F.queue.push(id); F.retried[id] = (F.retried[id] || 0) + 1; } // see it again this round
+  }
+  S.fc.prog[id] = p;
+  F.i++; F.flipped = false;
+  save();
+}
+function flashBody() {
+  const F = UI.fc, cards = fcCards(), byId = Object.fromEntries(cards.map(c => [c.id, c]));
+  if (F && F.i < F.queue.length) {
+    const c = byId[F.queue[F.i]];
+    if (!c) { F.i++; return flashBody(); }
+    return `<div class="fc-top"><span class="small muted">Card ${F.i + 1} of ${F.queue.length}</span><button class="link small" data-act="fc-stop">End</button></div>
+      <div class="bar" style="margin-bottom:12px"><i style="width:${(F.i / F.queue.length) * 100}%"></i></div>
+      <div class="card fc-card ${F.flipped ? 'flipped' : ''}" ${F.flipped ? '' : 'data-act="fc-flip"'}>
+        <span class="tag">${esc(c.topic)}</span>
+        <p class="fc-q">${fcText(c.q)}</p>
+        ${F.flipped ? `<div class="fc-a">${fcText(c.a)}</div>` : '<p class="tiny muted fc-tap">Think of the answer, then tap to reveal</p>'}
+      </div>
+      ${F.flipped ? `<div class="two fc-btns"><button class="btn" data-act="fc-grade" data-v="0">😕 Didn’t know</button><button class="btn primary" data-act="fc-grade" data-v="1">✅ Knew it</button></div>`
+        : '<button class="btn primary" data-act="fc-flip">Show answer</button>'}`;
+  }
+  let html = '';
+  if (F && F.queue.length) {
+    const total = F.knew + F.missed;
+    html += `<div class="card fc-done"><div class="big">${F.missed ? '👍' : '🎉'}</div><b>Round done</b><p class="small muted">You knew ${F.knew} of ${total} answers${F.missed ? '. Cards you missed come back sooner.' : '. Perfect!'}</p></div>`;
+  }
+  const t = UI.fcTopic, now = Date.now();
+  const pool = cards.filter(c => !t || c.topic === t);
+  const due = pool.filter(c => fcIsDue(c, now)).length, fresh = pool.filter(c => !fcProg(c.id)).length;
+  const mastered = pool.filter(c => (fcProg(c.id)?.box || 0) >= 4).length;
+  const nextDue = pool.map(c => fcProg(c.id)?.due).filter(d => d && d > now).sort((a, b) => a - b)[0];
+  html += `<div class="hchips"><button class="chip ${!t ? 'on' : ''}" data-act="fc-topic" data-v="">All</button>${fcTopics().map(x => `<button class="chip ${t === x ? 'on' : ''}" data-act="fc-topic" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div class="stats">
+      <div class="stat"><b class="count ${due ? 'warn' : ''}">${due}</b><span>due now</span></div>
+      <div class="stat"><b class="count">${fresh}</b><span>new</span></div>
+      <div class="stat"><b class="count ok">${mastered}/${pool.length}</b><span>mastered</span></div>
+    </div>`;
+  html += due || fresh ? `<button class="btn primary" data-act="fc-start">Start review · ${Math.min(25, due + Math.min(10, fresh))} cards</button>`
+    : `<div class="card"><p class="small">✅ All caught up${nextDue ? `. Next review ${(n => n <= 1 ? 'tomorrow' : 'on ' + fmtLong(new Date(nextDue)))(dayDiff(new Date(nextDue), new Date()))}` : ''}.</p></div><button class="btn" data-act="fc-practice">Practice anyway (doesn’t wait for due dates)</button>`;
+  html += `<div class="card" style="margin-top:12px"><h3>By topic</h3>${fcTopics().map(x => {
+      const ps = cards.filter(c => c.topic === x); if (!ps.length) return '';
+      const m = ps.filter(c => (fcProg(c.id)?.box || 0) >= 4).length, seen = ps.filter(c => fcProg(c.id)).length;
+      return `<div class="fc-topic" data-act="fc-topic" data-v="${esc(x)}"><div class="row"><span class="small grow">${esc(x)}</span><span class="tiny muted">${m}/${ps.length} mastered</span></div><div class="bar"><i style="width:${(m / ps.length) * 100}%"></i><i class="seen" style="width:${((seen - m) / ps.length) * 100}%"></i></div></div>`;
+    }).join('')}</div>
+    <div class="card"><h3>My cards <button class="link" data-act="fc-add">+ Add</button></h3>
+      ${S.fc.mine.length ? S.fc.mine.map(c => `<div class="fc-mine" data-act="fc-edit" data-id="${c.id}"><span class="tag">${esc(c.topic)}</span><span class="small ellip grow">${esc(c.q)}</span><span class="chev">›</span></div>`).join('')
+        : '<p class="small muted">Add your own cards from lectures and labs. They join the reviews.</p>'}
+    </div>
+    <p class="tiny muted" style="text-align:center">Cards you know come back after 1, 3, 7, 14, then 30 days. Missed cards come back right away.${Object.keys(S.fc.prog).length ? ' <button class="link tiny" data-act="fc-reset">Reset progress</button>' : ''}</p>`;
+  return html;
+}
+function fcForm(c) {
+  const isNew = !c;
+  const v = c || { topic: UI.fcTopic || 'OSPF', q: '', a: '' };
+  openSheet(isNew ? 'New flashcard' : 'Edit flashcard', `
+    <label class="field"><span>Topic</span><input name="topic" list="fc-topics" required maxlength="40" value="${esc(v.topic)}"><datalist id="fc-topics">${fcTopics().map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
+    <label class="field"><span>Question</span><textarea name="q" rows="2" required maxlength="300">${esc(v.q)}</textarea></label>
+    <label class="field"><span>Answer</span><textarea name="a" rows="4" required maxlength="1000" placeholder="Tip: wrap commands in \`backticks\`">${esc(v.a)}</textarea></label>
+    <div class="actions"><button class="btn primary" type="submit">${isNew ? 'Add card' : 'Save'}</button>
+    ${isNew ? '' : `<button type="button" class="btn danger-text" data-act="fc-del" data-id="${c.id}">Delete card</button>`}</div>`, {
+    onSubmit: d => {
+      const clean = { topic: d.topic.trim() || 'Other', q: d.q.trim(), a: d.a.trim() };
+      if (!clean.q || !clean.a) { toast('Fill in the question and answer'); return false; }
+      if (isNew) S.fc.mine.push({ id: 'my' + uid(), ...clean }); else Object.assign(c, clean);
+      save(); render(); toast(isNew ? 'Card added' : 'Card saved');
+    },
+  });
+}
+
+function viewTools() {
+  const tab = UI.toolTab;
+  const seg = `<div class="seg">${[['subnet', 'Subnet calc'], ['quiz', 'Practice'], ['cards', 'Flashcards']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="tool-tab" data-v="${k}">${l}</button>`).join('')}</div>`;
+  if (tab === 'quiz') return seg + quizBody();
+  if (tab === 'cards') return seg + flashBody();
+  return seg + `<div class="card">
+      <label class="field" style="margin:0"><span>IP address with prefix or mask</span>
+        <input class="mono" data-input="subnet" value="${esc(UI.snInput)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="decimal" placeholder="192.168.10.77/26"></label>
+      <div class="hchips" style="margin:10px -16px 0">${[8, 16, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30].map(p => `<button class="chip sm" data-act="sn-prefix" data-v="${p}">/${p}</button>`).join('')}</div>
+    </div>
+    <div class="card" id="sn-out">${subnetOut(UI.snInput)}</div>`;
 }
 
 // ----- Study resources -----
@@ -1473,7 +2131,7 @@ function viewAbout() {
     <p class="tiny muted" style="text-align:center">SemTrack v${APP_VERSION}</p>`;
 }
 
-const VIEWS = { resources: viewResources, home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
+const VIEWS = { classinfo: viewClassInfo, tools: viewTools, resources: viewResources, home: viewHome, tasks: viewTasks, schedule: viewSchedule, progress: viewProgress, more: viewMore, notes: viewNotes, focus: viewFocus, settings: viewSettings, backup: viewBackup, about: viewAbout };
 
 // ---------- Google Classroom sync ----------
 // Read-only. Your phone talks straight to Google: sign-in happens on Google's own page, and the
@@ -1776,6 +2434,19 @@ function checkReminders() {
     const msg = `${codeOf(t.subjectId)} · ${t.title} (${fmtDue(new Date(due))})`;
     notify('Upcoming deadline ⏰', msg).then(ok => { if (!ok) toast('⏰ ' + msg); });
   }
+  const capLeads = [[2 * 36e5, '2h'], [DAY_MS, '1d'], [7 * DAY_MS, '7d']];
+  for (const x of S.cap.dates) {
+    if (!x.date) continue;
+    const at = parseLocal(x.date).getTime();
+    if (at < now) continue;
+    const idx = capLeads.findIndex(([ms]) => at - now <= ms);
+    if (idx < 0 || S.notified[`cap|${x.id}|${x.date}|${capLeads[idx][1]}`]) continue;
+    capLeads.slice(idx).forEach(([, l]) => { S.notified[`cap|${x.id}|${x.date}|${l}`] = now; });
+    changed = true;
+    const days = dayDiff(new Date(at), new Date());
+    const msg = `${x.label} ${days <= 0 ? 'today at ' + fmtClock(new Date(at)) : days === 1 ? 'tomorrow' : 'in ' + days + ' days'}`;
+    notify('Capstone 🎓', msg).then(ok => { if (!ok) toast('🎓 ' + msg); });
+  }
   for (const [k, ts] of Object.entries(S.notified)) if (now - ts > 30 * DAY_MS) { delete S.notified[k]; changed = true; }
   if (changed) save();
   updateBadge();
@@ -1810,6 +2481,7 @@ const ACT = {
     if (!t) return;
     t.done = !t.done;
     t.doneAt = t.done ? Date.now() : null;
+    syncRevFromTask(t);
     save();
     if (!t.done) { render(); return; }
     const allDone = !S.tasks.some(x => !x.done);
@@ -1905,6 +2577,115 @@ const ACT = {
     if (allDone) confetti();
     setTimeout(render, 520);
   },
+  'cap-info': () => capInfoForm(),
+  'cap-date-add': () => capDateForm(),
+  'cap-date': el => { const x = S.cap.dates.find(d => d.id === el.dataset.id); if (x) capDateForm(x); },
+  'cap-date-del': el => {
+    const x = S.cap.dates.find(d => d.id === el.dataset.id);
+    if (!x || !confirm(`Delete "${x.label}"?`)) return;
+    S.cap.dates = S.cap.dates.filter(d => d.id !== x.id);
+    save(); closeSheet(); render();
+  },
+  'cap-date-ics': el => {
+    const x = S.cap.dates.find(d => d.id === el.dataset.id);
+    if (!x?.date) return;
+    const t = { id: 'cap-' + x.id, due: x.date, title: x.label, type: 'Capstone' + (x.place ? ' · ' + x.place : ''), notes: S.cap.title, subjectId: capstoneSubject()?.id, alarm1: 'Tomorrow', alarm2: 'In 1 hour', mins: 60 };
+    shareOrDownload(x.label.replace(/[^\w-]+/g, '_').slice(0, 50) + '.ics', icsFor(t), 'text/calendar', false);
+  },
+  'ch-done': el => { el.closest('form')?.requestSubmit(); closeSheet(); },
+  'ch-open': el => { const c = capChapter(el.dataset.id); if (c) chapterSheet(c); },
+  'ch-status': el => {
+    const c = capChapter(el.dataset.id);
+    if (!c || c.status === el.dataset.v) return;
+    c.status = el.dataset.v; c.updatedAt = Date.now();
+    c.sentAt = c.status === 'review' ? Date.now() : c.sentAt;
+    save(); render(); refreshChapter(c);
+    if (c.status === 'approved') {
+      const allOk = S.cap.chapters.every(x => x.status === 'approved');
+      toast(allOk ? 'All chapters approved! 🎓' : `${c.name.split(/\s+[–-]\s+/)[0]} approved! 🎉`);
+      if (motionOK()) { const b = $(`#sheet [data-act="ch-status"][data-v="approved"]`); if (b) burst(b, capstoneSubject()?.color || '#4f46e5'); if (allOk) confetti(); }
+    }
+  },
+  'ch-del': el => {
+    const c = capChapter(el.dataset.id);
+    if (!c || !confirm(`Delete "${c.name}" and its revision notes?`)) return;
+    S.cap.chapters = S.cap.chapters.filter(x => x.id !== c.id);
+    S.cap.consults.forEach(x => { if (x.chapterId === c.id) x.chapterId = ''; });
+    save(); closeSheet(); render();
+  },
+  'rev-toggle': el => {
+    const c = capChapter(el.dataset.ch), r = c?.revs.find(x => x.id === el.dataset.id);
+    if (!r) return;
+    r.done = !r.done; r.doneAt = r.done ? Date.now() : null; c.updatedAt = Date.now();
+    const t = r.taskId && task(r.taskId);
+    if (t && t.done !== r.done) { t.done = r.done; t.doneAt = r.doneAt; }
+    save();
+    if (r.done && motionOK()) { el.classList.add('on', 'pop'); burst(el, capstoneSubject()?.color || '#4f46e5'); setTimeout(() => { render(); refreshChapter(c); }, 450); }
+    else { render(); refreshChapter(c); }
+    if (r.done && !openRevs(c)) toast('All revisions fixed ✓');
+  },
+  'rev-del': el => {
+    const c = capChapter(el.dataset.ch);
+    if (!c || !confirm('Delete this revision note?')) return;
+    c.revs = c.revs.filter(x => x.id !== el.dataset.id);
+    save(); render(); refreshChapter(c);
+  },
+  'cons-add': () => consultForm(),
+  'cons-open': el => { const c = S.cap.consults.find(x => x.id === el.dataset.id); if (c) consultForm(c); },
+  'cons-all': () => { UI.capAllConsults = !UI.capAllConsults; render(); },
+  'cons-task': el => {
+    const t = task(el.dataset.id);
+    if (!t) return;
+    t.done = !t.done; t.doneAt = t.done ? Date.now() : null;
+    syncRevFromTask(t);
+    el.classList.toggle('on', t.done);
+    el.closest('.rev')?.classList.toggle('done', t.done);
+    const meta = el.closest('.rev')?.querySelector('.tiny');
+    if (meta) meta.textContent = t.done ? '✓ Done' : t.due ? fmtDue(parseLocal(t.due)) : 'No due date';
+    if (t.done && motionOK()) { el.classList.add('pop'); burst(el, colorOf(t.subjectId)); }
+    save(); render();
+  },
+  'cons-del': el => {
+    const c = S.cap.consults.find(x => x.id === el.dataset.id);
+    if (!c || !confirm('Delete this consultation? Its tasks stay in your task list.')) return;
+    S.cap.consults = S.cap.consults.filter(x => x.id !== c.id);
+    save(); closeSheet(); render();
+  },
+  'ci-edit': el => { const s = subj(el.dataset.id); if (s) classInfoForm(s); },
+  'ci-notes': el => { UI.notesSubject = el.dataset.id; go('notes'); },
+  'ci-res': el => { UI.resSubject = el.dataset.id; go('resources'); },
+  'tool-tab': el => { UI.toolTab = el.dataset.v; render({ anim: true }); },
+  'sn-prefix': el => {
+    const ipPart = (UI.snInput.trim().split(/[\/ ,]/)[0] || '192.168.1.0');
+    UI.snInput = `${ipPart}/${el.dataset.v}`;
+    const inp = $('[data-input="subnet"]'); if (inp) inp.value = UI.snInput;
+    $('#sn-out').innerHTML = subnetOut(UI.snInput);
+  },
+  'quiz-next': () => { UI.quiz = null; render(); $('[data-form="quiz"] input')?.focus(); },
+  'quiz-skip': () => {
+    const q = UI.quiz; if (!q || q.given != null) return;
+    q.given = ''; q.ok = false; S.quiz.total++; S.quiz.streak = 0; save(); render();
+  },
+  'quiz-reset': () => { if (!confirm('Reset your practice score?')) return; S.quiz = { right: 0, total: 0, streak: 0, best: 0 }; save(); render(); },
+  'fc-topic': el => { UI.fcTopic = el.dataset.v; UI.fc = null; render({ anim: true }); },
+  'fc-start': () => { fcStart(false); render({ anim: true }); },
+  'fc-practice': () => { fcStart(true); render({ anim: true }); },
+  'fc-flip': () => { if (UI.fc) { UI.fc.flipped = true; render(); } },
+  'fc-grade': el => {
+    fcGrade(el.dataset.v === '1');
+    const F = UI.fc;
+    if (F.i >= F.queue.length) { toast(F.missed ? 'Round done' : 'Perfect round! 🎉'); if (!F.missed && motionOK()) confetti(); render({ anim: true }); }
+    else render();
+  },
+  'fc-stop': () => { UI.fc = null; render({ anim: true }); },
+  'fc-add': () => fcForm(),
+  'fc-edit': el => { const c = S.fc.mine.find(x => x.id === el.dataset.id); if (c) fcForm(c); },
+  'fc-del': el => {
+    if (!confirm('Delete this card?')) return;
+    S.fc.mine = S.fc.mine.filter(x => x.id !== el.dataset.id); delete S.fc.prog[el.dataset.id];
+    save(); closeSheet(); render();
+  },
+  'fc-reset': () => { if (!confirm('Reset all flashcard progress? Your own cards stay.')) return; S.fc.prog = {}; UI.fc = null; save(); render(); },
   'ms-del': el => {
     const m = S.capstone.find(x => x.id === el.dataset.id);
     if (!m || !confirm(`Remove milestone "${m.label}"?`)) return;
@@ -2025,6 +2806,20 @@ const FORMS = {
     if (S.timer && !S.timer.running) { S.timer.dur = S.timer.left = timerDur(S.timer.mode); }
     applyTheme(); save(); render(); toast('Settings saved');
   },
+  'add-ch': d => {
+    const name = d.name.trim();
+    if (!name) return;
+    S.cap.chapters.push({ id: uid(), name, status: 'todo', revs: [], sentAt: null, updatedAt: null });
+    save(); render();
+  },
+  quiz: d => {
+    const q = UI.quiz; if (!q || q.given != null) return;
+    q.given = d.a.trim(); q.ok = quizCorrect(q, d.a);
+    const Z = S.quiz; Z.total++;
+    if (q.ok) { Z.right++; Z.streak++; Z.best = Math.max(Z.best, Z.streak); } else Z.streak = 0;
+    save(); render();
+    if (q.ok && motionOK()) { const r = $('.quiz-res'); if (r) burst(r, '#059669'); if (Z.streak && Z.streak % 10 === 0) { confetti(); toast(`${Z.streak} in a row! 🔥`); } }
+  },
   'add-ms': (d, f) => {
     const label = d.label.trim();
     if (!label) return;
@@ -2053,6 +2848,13 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => {
   const k = e.target.dataset?.form;
   if (k && FORMS[k]) { e.preventDefault(); FORMS[k](Object.fromEntries(new FormData(e.target)), e.target); }
+});
+const INP = {
+  subnet: el => { UI.snInput = el.value; const o = $('#sn-out'); if (o) o.innerHTML = subnetOut(el.value); },
+};
+document.addEventListener('input', e => {
+  const k = e.target.dataset?.input;
+  if (k && INP[k]) INP[k](e.target);
 });
 document.addEventListener('change', e => {
   const k = e.target.dataset?.change;
