@@ -135,6 +135,7 @@ Imports assignments, quizzes and due dates from your Classroom classes as tasks,
 - **This week panel:** a dark card with a notched tab: tasks done, focus time, classes and overdue. Each row opens its page.
 - **Charts (Progress → Report):** orange bars for focus time in the last 7 days, and a smooth line of tasks done per week for the last 8 weeks.
 - **Style:** small monospace labels with big numbers, frosted cards, black buttons, a yellow segmented control. Back buttons say where they go, sub-pages slide in, and sheets spring up.
+- **The + sheet** grows out of the + button like a bubble while the page behind tucks back; the fields spring in one by one. Swipe the sheet down (or flick it) to close it; a short slow drag springs back.
 - If iPhone **Reduce Motion** is on, the animations are turned off.
 
 ## Features
