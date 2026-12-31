@@ -3,7 +3,7 @@
    Privacy: everything you enter is stored in this browser's IndexedDB on this device only.
    The page's Content-Security-Policy blocks requests to any other website. */
 
-const APP_VERSION = '1.14'; // keep the last number equal to CACHE in sw.js (semtrack-v14)
+const APP_VERSION = '1.16'; // keep the last number equal to CACHE in sw.js (semtrack-v16)
 
 // ---------- small helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -113,7 +113,7 @@ function defaultState() {
       theme: 'auto', scale: 'ph', passing: 75,
       // USTP grades at mid-term and end of term; final grade = 1/3 midterm + 2/3 final by default (Handbook Ch. 14)
       periods: ['Midterm', 'Final'], periodWeights: [33.33, 66.67],
-      focusMin: 25, breakMin: 5, remindHours: 24, semWeeks: 18, countExcused: false,
+      focusMin: 25, breakMin: 5, remindHours: 24, semWeeks: 18, countExcused: false, semStart: null,
       prescribedUnits: 21, // BSIT 3rd Year 2nd Semester load in the prospectus
       pinHash: null, pinSalt: null, lastBackup: null,
     },
@@ -441,6 +441,7 @@ function render(opts = {}) {
   const title = v === 'class' ? (subj(UI.classId)?.code || 'Class') : TITLES[v];
   $('#title').textContent = title;
   $('#mini').textContent = title;
+  document.body.dataset.view = v;
   if (SUBPAGES.includes(v)) { const to = backTarget(); $('#back-label').textContent = to === 'class' ? (subj(UI.classId)?.code || 'Class') : TITLES[to]; }
   $('#subtitle').textContent = v === 'home'
     ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -456,6 +457,7 @@ function render(opts = {}) {
   $('#fab').hidden = !['home', 'tasks', 'schedule', 'notes'].includes(v) && !(v === 'progress' && UI.progTab === 'grades') && !(v === 'class' && UI.classTab !== 'info');
   if (v === 'backup') fillStorageEstimate();
   placeSegPills();
+  placeTabBlob();
   updateScrolled();
   updateBadge();
 }
@@ -474,10 +476,24 @@ function placeSegPills() {
     segPrev[key] = to;
   });
 }
+let tabPrev = null;
+function placeTabBlob() {
+  const nav = $('#tabs'), on = nav.querySelector('button.on');
+  let blob = nav.querySelector('.tab-blob');
+  if (!blob) { blob = document.createElement('i'); blob.className = 'tab-blob'; nav.prepend(blob); }
+  if (!on) { blob.style.opacity = 0; return; }
+  const to = { x: on.offsetLeft, w: on.offsetWidth };
+  blob.style.opacity = 1;
+  const animate = tabPrev && motionOK() && tabPrev.x !== to.x;
+  blob.classList.toggle('slide', !!animate);
+  if (animate) { blob.classList.remove('squish'); void blob.offsetWidth; blob.classList.add('squish'); }
+  blob.style.width = to.w + 'px'; blob.style.transform = `translateX(${to.x}px)`;
+  tabPrev = to;
+}
 // The large title scrolls away; a small title fades into the glass bar.
 function updateScrolled() { document.body.classList.toggle('scrolled', window.scrollY > 34); }
 window.addEventListener('scroll', updateScrolled, { passive: true });
-window.addEventListener('resize', () => placeSegPills());
+window.addEventListener('resize', () => { placeSegPills(); tabPrev = null; placeTabBlob(); });
 function go(v, track = true) {
   if (!UI.navDir) UI.navDir = track && SUBPAGES.includes(v) && v !== UI.view ? 'push' : '';
   if (track && SUBPAGES.includes(v) && v !== UI.view) UI.backTo = UI.view; // remember where a sub-page was opened from
@@ -512,11 +528,7 @@ function viewHome() {
   const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const pending = S.tasks.filter(t => !t.done);
   const st = streaks();
-  let html = `<div class="card hero">
-      <h2>${greet}! 👋</h2>
-      <p class="muted small">${pending.length ? `You have ${plural(pending.length, 'pending task')}.` : 'No pending tasks. Nice work!'}</p>
-      <div class="streak"><span class="${st.cur ? 'flame' : ''}">🔥</span> ${st.cur ? `${plural(st.cur, 'day')} streak${st.today ? '' : ' · study today to keep it!'}` : 'No streak yet · finish a task or focus session to start one'}</div>
-    </div>`;
+  let html = homeSky(now, greet, pending, st) + homeInk(now, pending);
 
   const rows = attentionRows(now, pending);
   if (rows.length) html += `<div class="card attn"><h3>Needs attention</h3>${rows.map(([lvl, ico, title, sub, act]) => `<button class="attn-row ${lvl}" ${act}>
@@ -532,7 +544,7 @@ function viewHome() {
   const upcoming = pending.filter(t => t.due).sort(byDue).slice(0, 5);
   html += `<div class="card"><h3>Up next <button class="link" data-act="go" data-go="tasks">See all</button></h3>`;
   html += upcoming.length ? upcoming.map(taskItem).join('') : `<p class="small muted">Nothing due. Tap + to add a task.</p>`;
-  html += `<button class="btn link small focus-link" data-act="go" data-go="focus">⏱️ Start a focus session</button></div>`;
+  html += `</div>`;
 
   // classes: one row of chips (the Classes tab has the full cards)
   if (S.subjects.length) html += `<div class="sec">Your classes</div><div class="chips cchips">${S.subjects.map(s => {
@@ -540,6 +552,97 @@ function viewHome() {
     return `<button class="chip cl" style="--c:${s.color}" data-act="class-open" data-id="${s.id}"><i></i>${esc(s.code)}${n ? `<span class="cl-n">${n}</span>` : ''}</button>`;
   }).join('')}</div>`;
   return html;
+}
+
+// ----- Home header: a sky that changes with the time of day -----
+function nextClassInfo(now) {
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const short = m => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : `${m}m`;
+  for (let k = 0; k < 7; k++) {
+    const day = (now.getDay() + k) % 7, list = classesOn(day);
+    const c = k === 0 ? list.find(x => minsOf(x.end) > nowMin) : list[0];
+    if (!c) continue;
+    const s = subj(c.subjectId), code = s?.code || 'Class';
+    if (k === 0 && minsOf(c.start) <= nowMin) return { c, s, code, k, chip: `${code} · NOW`, line: `${code} is on now` };
+    if (k === 0) { const m = short(minsOf(c.start) - nowMin); return { c, s, code, k, chip: `${code} IN ${m.toUpperCase()}`, line: `${code} starts in ${m}` }; }
+    const dn = k === 1 ? 'tomorrow' : DAYS_LONG[day];
+    return { c, s, code, k, chip: `${code} · ${dn.toUpperCase()}`, line: `next class is ${code} ${dn === 'tomorrow' ? 'tomorrow' : 'on ' + dn}` };
+  }
+  return null;
+}
+const skyPhase = h => h >= 5 && h < 11 ? 'morning' : h >= 11 && h < 16 ? 'day' : h >= 16 && h < 19 ? 'evening' : 'night';
+const hrMin = m => `${Math.floor(m / 60)}<small>HR</small> ${String(m % 60).padStart(2, '0')}<small>MIN</small>`;
+function homeSky(now, greet, pending, st) {
+  const nc = nextClassInfo(now);
+  const weekEnd = new Date(now); weekEnd.setDate(weekEnd.getDate() + 7);
+  const dueWeek = S.tasks.filter(t => t.due && parseLocal(t.due) <= weekEnd && (!t.done || (t.doneAt && now - t.doneAt < 7 * DAY_MS)));
+  const doneWeek = dueWeek.filter(t => t.done).length;
+  const pct = dueWeek.length ? Math.round(doneWeek / dueWeek.length * 100) : 0;
+  const left = dueWeek.length - doneWeek;
+  const head = `${greet}. ` + (left ? `${plural(left, 'task')} left this week` : dueWeek.length ? 'Everything due this week is done' : 'Nothing due this week')
+    + (nc ? `, and ${nc.line}.` : '.');
+  const g = semesterGPA(), w = weekStats(0);
+  const gPos = g ? Math.max(0, Math.min(100, (g.gpa - 1) / 4 * 100)) : null;
+  const todayN = classesOn(now.getDay()).length;
+  const strip = [nc ? `📍 ${esc((nc.c.room || nc.code).toUpperCase())} · ${fmtHM(nc.c.start)}` : '📍 NO CLASSES SET', `🔥 ${st.cur} ${st.cur === 1 ? 'DAY' : 'DAYS'}`, `📚 ${todayN} TODAY`];
+  return `<section class="sky sky-${skyPhase(now.getHours())}">
+    <div class="sky-top">${nc ? `<button class="pill-chip" data-act="class-open" data-id="${nc.c.subjectId}"><i style="background:${nc.s?.color || '#fff'}"></i>NEXT: ${esc(nc.chip)} ↗</button>` : `<button class="pill-chip" data-act="sched-open" data-v="week">ADD YOUR CLASSES ↗</button>`}
+      <span class="sky-date">${DAYS[now.getDay()].toUpperCase()} · ${now.getDate()}</span></div>
+    <h2 class="headline">${esc(head)}</h2>
+    <button class="meter" data-act="go" data-go="tasks" aria-label="This week: ${doneWeek} of ${dueWeek.length} tasks done"><i style="--w:${pct}%"></i><span>THIS WEEK: ${doneWeek}/${dueWeek.length} TASKS (${pct}%)</span></button>
+    <div class="tiles">
+      <button class="tile" data-act="prog-open" data-v="grades"><span class="tile-k">GPA<b>${g ? esc(g.honor ? '★' : '') : ''}</b></span><span class="gscale"><i style="left:${gPos ?? 0}%;${gPos == null ? 'display:none' : ''}"></i></span>
+        <b class="tile-n">${g ? `<span class="count">${g.gpa.toFixed(2)}</span>` : '—'}</b><span class="tile-s">${g ? (g.honor ? esc(g.honor) : g.allPassing ? 'Projected' : 'Needs attention') : 'No grades yet'}</span>
+        <span class="tile-btn">📊 Grades</span></button>
+      <button class="tile" data-act="go" data-go="focus"><span class="tile-k">FOCUS · WEEK</span>
+        <b class="tile-n">${hrMin(w.minutes)}</b><span class="tile-s">${plural(w.sessions, 'session')}</span>
+        <span class="tile-btn">▶ Start</span></button>
+    </div>
+    <div class="strip">${strip.map(x => `<span>${x}</span>`).join('')}</div>
+    ${semArc(now)}
+  </section>`;
+}
+function semArc(now) {
+  const st = S.settings;
+  if (!st.semStart) return `<button class="arc-set" data-act="go" data-go="settings"><b>Semester tracker</b><span>Set the date your semester started (More → Settings) to see which week you're in. ›</span></button>`;
+  const start = parseDay(st.semStart), weeks = +st.semWeeks || 18;
+  const end = new Date(start); end.setDate(end.getDate() + weeks * 7 - 1);
+  const f = Math.max(0, Math.min(1, (now - start) / (weeks * 7 * DAY_MS)));
+  const wk = now < start ? 0 : Math.min(weeks, Math.floor((now - start) / (7 * DAY_MS)) + 1);
+  const cx = 160, cy = 163.85, R = 150, a0 = -158.96 * Math.PI / 180, a1 = -21.04 * Math.PI / 180, a = a0 + f * (a1 - a0);
+  const sx = (cx + R * Math.cos(a)).toFixed(1), sy = (cy + R * Math.sin(a)).toFixed(1);
+  const center = now < start ? `<b>Starts</b><span>${fmtDate(start)}</span>` : now > end ? `<b>Done!</b><span>Semester over</span>` : `<b>Week ${wk}</b><span>of ${weeks} · ${Math.round(f * 100)}% done</span>`;
+  return `<div class="arc">
+    <svg viewBox="0 0 320 120" aria-hidden="true">
+      <defs><linearGradient id="arcg" x1="0" x2="1"><stop offset="0" stop-color="#ffcc33"/><stop offset="1" stop-color="#ff8a1f"/></linearGradient></defs>
+      <path d="M20 110 A150 150 0 0 1 300 110" class="arc-track" pathLength="100"/>
+      <path d="M20 110 A150 150 0 0 1 300 110" class="arc-fill" pathLength="100" style="stroke-dasharray:${(f * 100).toFixed(1)} 100"/>
+      <text class="arc-lbl" x="34" y="72" transform="rotate(-38 34 72)">START</text><text class="arc-lbl" x="262" y="56" transform="rotate(38 262 56)">FINALS</text>
+      <g class="sun" style="transform:translate(${sx}px,${sy}px)"><circle r="13" class="sun-glow"/><circle r="8" class="sun-core"/></g>
+    </svg>
+    <div class="arc-mid">${center}</div>
+    <div class="arc-ends"><span><small>Started</small>${fmtDate(start)}</span><span><small>Ends</small>${fmtDate(end)}</span></div>
+  </div>`;
+}
+// ----- Home: dark "This week" panel -----
+const INK_ICO = {
+  done: '<path d="M8 12.5l2.6 2.6L16 9.5"/><circle cx="12" cy="12" r="9"/>',
+  focus: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
+  cls: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20M9 7.5h6"/>',
+  over: '<path d="M12 8v5M12 16.5v.5"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+};
+function homeInk(now, pending) {
+  const w = weekStats(0);
+  const over = pending.filter(t => t.due && parseLocal(t.due) < now).length;
+  const meets = S.classes.length;
+  const rows = [
+    ['done', 'Tasks done', 'since Monday', `<span class="count">${w.done}</span>`, 'data-act="task-done-open"'],
+    ['focus', 'Focus time', plural(w.sessions, 'session'), fmtMin(w.minutes), 'data-act="prog-open" data-v="report"'],
+    ['cls', 'Classes', 'each week', `<span class="count">${meets}</span>`, 'data-act="sched-open" data-v="week"'],
+    ['over', 'Overdue', over ? 'catch up soon' : 'all clear', `<span class="count">${over}</span>`, 'data-act="go" data-go="tasks"'],
+  ];
+  return `<div class="ink"><div class="ink-tab">This week</div><div class="ink-body">${rows.map(([i, t, sub, n, act]) => `<button class="ink-row" ${act}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">${INK_ICO[i]}</svg><span class="grow"><b>${t}</b><small>${sub}</small></span><em>${n}</em></button>`).join('')}</div></div>`;
 }
 
 function taskItem(t) {
@@ -1347,10 +1450,8 @@ function viewReport() {
       <div class="stat"><b class="count">${w.onTimePct == null ? '—' : w.onTimePct + '%'}</b><span>on time</span></div>
     </div>
     <div class="card"><h3>Streak</h3><div class="row"><div class="grow"><div class="big" style="margin:0"><span class="${st.cur ? 'flame' : ''}">🔥</span> <span class="count">${st.cur}</span></div><div class="small muted">${st.cur === 1 ? 'day' : 'days'} in a row</div></div><div class="grow"><div class="big" style="margin:0">🏆 <span class="count">${st.best}</span></div><div class="small muted">best streak</div></div></div></div>
-    <div class="card"><h3>Focus · last 7 days</h3>
-      <div class="chart">${days.map(x => `<div class="col ${x.today ? 'today' : ''}"><em>${x.minutes ? fmtMin(x.minutes) : ''}</em><i style="height:${(x.minutes / maxM) * 100}%"></i><span>${x.today ? 'Today' : DAYS[x.d.getDay()]}</span></div>`).join('')}</div>
-      <p class="small muted" style="margin-top:10px">Tasks completed: ${days.map(x => x.tasks).reduce((a, b) => a + b, 0)} in the last 7 days</p>
-    </div>
+    ${barChart(days, maxM)}
+    ${lineChart()}
     <div class="card"><h3>By subject · this week</h3>${S.subjects.map(s => `<div class="subj" style="--c:${s.color}">
       <div class="row"><span class="tag">${esc(s.code)}</span><span class="grow small muted">${plural(w.per[s.id].done, 'task')} · ${fmtMin(w.per[s.id].minutes)} focus</span></div>
       <div class="bar"><i style="width:${(w.per[s.id].minutes / maxSubj) * 100}%"></i></div></div>`).join('')}</div>
@@ -1358,6 +1459,47 @@ function viewReport() {
       <p>${plural(next7, 'task')} due in the next 7 days${overdue ? ` · <span class="danger">${overdue} overdue</span>` : ''}</p>
       <p class="small muted">${w.sessions ? `${plural(w.sessions, 'focus session')} this week. Keep it up!` : 'Try one 25-minute focus session today.'}</p>
     </div>`;
+}
+
+function barChart(days, maxM) {
+  const total = days.reduce((a, x) => a + x.minutes, 0);
+  const top = Math.ceil(maxM / 30) * 30, lines = [1, .75, .5, .25, 0];
+  return `<div class="card cc"><div class="cc-head"><span class="cc-k">Focus time<br>last 7 days</span><b class="cc-big">${hrMin(total)}</b></div>
+    <div class="bars">${lines.map(l => `<i class="gl" style="bottom:calc(22px + ${l} * (100% - 22px))"><em>${Math.round(top * l)}</em></i>`).join('')}
+      ${days.map((x, i) => `<div class="bcol ${x.today ? 'today' : ''}"><i style="height:${(x.minutes / top) * 100}%;--d:${i * 60}ms" title="${fmtMin(x.minutes)}"></i><span>${x.today ? 'TODAY' : DAYS[x.d.getDay()].toUpperCase()}</span></div>`).join('')}</div>
+    <p class="cc-foot">${plural(days.reduce((a, x) => a + x.tasks, 0), 'task')} completed in the last 7 days · scale in minutes</p></div>`;
+}
+// Smooth line through the points (Catmull-Rom turned into Bezier curves).
+function smoothPath(pts) {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+function lineChart() {
+  const weeks = [];
+  for (let i = 7; i >= 0; i--) { const w = weekStats(-i); weeks.push({ n: w.done, start: w.start }); }
+  const max = Math.max(4, ...weeks.map(w => w.n));
+  const W = 320, H = 120, padX = 12, top = 26, bot = 100;
+  const pts = weeks.map((w, i) => [+(padX + i * (W - 2 * padX) / 7).toFixed(1), +(bot - (w.n / max) * (bot - top)).toFixed(1)]);
+  const line = smoothPath(pts), last = pts[pts.length - 1];
+  const total = weeks.reduce((a, w) => a + w.n, 0), prev = weeks[6].n, cur = weeks[7].n;
+  const tip = Math.min(Math.max(last[0] - 34, 0), W - 68);
+  return `<div class="card cc"><div class="cc-head"><span class="cc-k">Tasks done<br>last 8 weeks</span><b class="cc-big">${total}<small>TASKS</small></b></div>
+    <p class="cc-delta ${cur >= prev ? 'ok' : 'danger'}">${cur >= prev ? '▲' : '▼'} ${Math.abs(cur - prev)} vs last week</p>
+    <svg class="line" viewBox="0 0 ${W} ${H + 14}" aria-label="Tasks done per week for the last 8 weeks">
+      <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#ff3b6b"/><stop offset="1" stop-color="#ff9f0a"/></linearGradient>
+        <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5e57" stop-opacity=".22"/><stop offset="1" stop-color="#ff5e57" stop-opacity="0"/></linearGradient></defs>
+      <path d="${line} L${last[0]},${bot} L${pts[0][0]},${bot} Z" fill="url(#lf)" class="l-area"/>
+      <path d="${line}" class="l-line" pathLength="100"/>
+      <line x1="${last[0]}" x2="${last[0]}" y1="${last[1]}" y2="${bot}" class="l-drop"/>
+      <circle cx="${last[0]}" cy="${last[1]}" r="5" class="l-dot"/>
+      <g class="l-tip"><rect x="${tip}" y="${Math.max(last[1] - 30, 0)}" width="68" height="20" rx="6"/><text x="${tip + 34}" y="${Math.max(last[1] - 30, 0) + 14}" text-anchor="middle">${plural(cur, 'task')}</text></g>
+      ${weeks.map((w, i) => `<text class="l-x" x="${pts[i][0]}" y="${H + 10}" text-anchor="middle">${i === 7 ? 'NOW' : fmtDate(w.start)}</text>`).join('')}
+    </svg></div>`;
 }
 
 // ----- More -----
@@ -2217,10 +2359,11 @@ function viewSettings() {
       </div>
       <h3 class="mt">Attendance</h3>
       <div class="two">
+        <label class="field"><span>Semester started on</span><input name="semStart" type="date" value="${st.semStart || ''}"></label>
         <label class="field"><span>Semester length (weeks)</span><input name="semWeeks" type="number" inputmode="numeric" min="1" max="30" value="${st.semWeeks}" required></label>
         <label class="field"><span>Count excused absences?</span>${sel('countExcused', [['no', 'No'], ['yes', 'Yes']], st.countExcused ? 'yes' : 'no')}</label>
       </div>
-      <p class="hint">The handbook says a semester has at least 18 weeks. Turn on "Count excused absences" if your instructor counts them toward the 17% limit.</p>
+      <p class="hint">The start date drives the semester arc on Home. The handbook says a semester has at least 18 weeks. Turn on "Count excused absences" if your instructor counts them toward the 17% limit.</p>
       <h3 class="mt">Reminders</h3>
       <label class="field"><span>Early reminder (hours before a deadline)</span><input name="remindHours" type="number" inputmode="numeric" min="2" max="168" value="${st.remindHours}" required></label>
       <p class="hint">You'll also get a reminder 1 hour before.</p>
@@ -3180,6 +3323,8 @@ const ACT = {
   'task-subj': el => { UI.taskSubject = el.dataset.v; render({ anim: true }); },
   'subj-tasks': el => { UI.taskSubject = el.dataset.id; UI.taskFilter = 'pending'; go('tasks'); },
 
+  'task-done-open': el => { UI.taskFilter = 'done'; go('tasks'); },
+  'prog-open': el => { UI.progTab = el?.dataset?.v || 'grades'; go('progress'); },
   'class-open': el => { UI.classId = el.dataset.id; UI.classTab = 'stream'; UI.classAllDone = false; go('class'); },
   'class-tab': el => { UI.classTab = el.dataset.v; render({ anim: true }); },
   'cl-ann-dismiss': el => { S.gc.inbox = S.gc.inbox.filter(a => a.id !== el.dataset.id); save(); render(); },
@@ -3476,6 +3621,7 @@ const FORMS = {
       focusMin: Math.max(1, Math.round(+d.focusMin)), breakMin: Math.max(1, Math.round(+d.breakMin)),
       remindHours: Math.max(2, Math.round(+d.remindHours)),
       semWeeks: Math.max(1, Math.round(+d.semWeeks)), countExcused: d.countExcused === 'yes',
+      semStart: /^\d{4}-\d{2}-\d{2}$/.test(d.semStart || '') ? d.semStart : null,
     });
     if (S.timer && !S.timer.running) { S.timer.dur = S.timer.left = timerDur(S.timer.mode); }
     applyTheme(); save(); render(); toast('Settings saved');

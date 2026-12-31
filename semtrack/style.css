@@ -644,3 +644,190 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-
 .btn:active,.chip:active{transform:scale(.94)}
 @media (prefers-reduced-motion:reduce){#view.push,#view.pop,.large.push,.large.pop{animation:none}.seg-pill.slide{transition:none}}
 .card .sec,.cg-body .sec,.sheet .sec{font-size:13px;font-weight:600;letter-spacing:0;color:var(--muted)}
+
+/* =====================================================================
+   Glass look (v15): moving color background, see-through glass cards,
+   floating tab bar with a sliding bubble, colorful Home widgets.
+   ===================================================================== */
+:root{--bg:#eef0f7;--glass:rgba(255,255,255,.62);--glass-line:rgba(255,255,255,.75);--glass-hi:rgba(255,255,255,.85);--glass-sh:0 10px 30px rgba(40,40,100,.08)}
+:root[data-theme=dark]{--bg:#000;--glass:rgba(30,30,34,.58);--glass-line:rgba(255,255,255,.09);--glass-hi:rgba(255,255,255,.07);--glass-sh:0 10px 30px rgba(0,0,0,.35)}
+html{background:var(--bg)}
+body{background:transparent}
+
+/* Moving color background (soft blobs that drift slowly) */
+.aurora{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.aurora i{position:absolute;width:80vmax;height:80vmax;border-radius:50%;opacity:.5;will-change:transform}
+.aurora i:nth-child(1){left:-30vmax;top:-30vmax;background:radial-gradient(circle,#5ac8fa 0%,transparent 62%);animation:drift1 26s ease-in-out infinite alternate}
+.aurora i:nth-child(2){right:-35vmax;top:-10vmax;background:radial-gradient(circle,#bf5af2 0%,transparent 62%);animation:drift2 30s ease-in-out infinite alternate}
+.aurora i:nth-child(3){left:-20vmax;bottom:-40vmax;background:radial-gradient(circle,#ff6482 0%,transparent 62%);animation:drift3 34s ease-in-out infinite alternate;opacity:.35}
+.aurora i:nth-child(4){right:-30vmax;bottom:-30vmax;background:radial-gradient(circle,#30d158 0%,transparent 62%);animation:drift1 38s ease-in-out infinite alternate-reverse;opacity:.25}
+:root[data-theme=dark] .aurora i{opacity:.32}
+:root[data-theme=dark] .aurora i:nth-child(n+3){opacity:.2}
+@keyframes drift1{to{transform:translate(18vmax,22vmax) scale(1.15)}}
+@keyframes drift2{to{transform:translate(-22vmax,26vmax) scale(.9)}}
+@keyframes drift3{to{transform:translate(26vmax,-18vmax) scale(1.2)}}
+
+/* Glass cards */
+.card,.stat{background:var(--glass);border:1px solid var(--glass-line);box-shadow:var(--glass-sh),inset 0 1px 0 var(--glass-hi)}
+.sheet .card{background:var(--bg);border-color:transparent;box-shadow:none}
+body.scrolled .top{background:color-mix(in srgb,var(--bg) 55%,transparent)}
+.large h1{background:linear-gradient(90deg,var(--text) 55%,color-mix(in srgb,var(--accent) 70%,var(--text)));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sheet .panel{background:color-mix(in srgb,var(--card) 84%,transparent);-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8)}
+
+/* Floating glass tab bar with a sliding bubble */
+.tabs{left:max(14px,calc(50% - 250px));right:max(14px,calc(50% - 250px));bottom:max(10px,calc(env(safe-area-inset-bottom) - 6px));padding:6px;border-radius:34px;border:1px solid var(--glass-line);background:color-mix(in srgb,var(--card) 58%,transparent);-webkit-backdrop-filter:blur(28px) saturate(2);backdrop-filter:blur(28px) saturate(2);box-shadow:0 14px 36px rgba(20,20,60,.18),inset 0 1px 0 var(--glass-hi)}
+:root[data-theme=dark] .tabs{background:rgba(40,40,44,.55)}
+.tabs button{position:relative;z-index:1;max-width:none;padding:6px 0 5px;border-radius:28px;color:var(--muted)}
+.tab-blob{position:absolute;top:6px;bottom:6px;left:0;z-index:0;pointer-events:none}
+.tab-blob::before{content:"";position:absolute;inset:0;border-radius:28px;background:var(--accent-soft);box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.tab-blob.slide{transition:transform .6s cubic-bezier(.34,1.35,.5,1),width .6s cubic-bezier(.34,1.35,.5,1)}
+.tab-blob.squish::before{animation:squish .6s ease}
+@keyframes squish{30%{transform:scale(1.18,.82)}60%{transform:scale(.95,1.05)}}
+.fab{bottom:calc(max(10px,calc(env(safe-area-inset-bottom) - 6px)) + 78px)}
+#view{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+
+/* Springier entrance for every page */
+@keyframes riseSpring{from{opacity:0;transform:translateY(28px) scale(.96)}to{opacity:1;transform:none}}
+#view.enter>*{animation:riseSpring .7s cubic-bezier(.34,1.3,.64,1) backwards;animation-delay:calc(var(--i,0) * 55ms)}
+
+@media (prefers-reduced-motion:reduce){.aurora i,.w-wide::before{animation:none}}
+
+/* =====================================================================
+   Sky look (v16): a Home sky that follows the time of day, frosted cards,
+   small mono labels with big numbers, a dark stats panel, real charts.
+   ===================================================================== */
+:root{--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;--ink:#111114;--on-ink:#fff;--sun:#ffd54a;--lime:#d8f36a;
+  --bg:#f4f1ea;--glass:rgba(255,255,255,.72);--glass-line:rgba(255,255,255,.9);--glass-sh:0 10px 30px rgba(60,50,30,.07)}
+:root[data-theme=dark]{--ink:#f2f2f2;--on-ink:#111;--bg:#0b0b0e;--glass:rgba(28,28,32,.72);--glass-line:rgba(255,255,255,.08);--glass-sh:0 10px 30px rgba(0,0,0,.4)}
+
+/* Background: a soft paper-to-sky wash instead of color blobs */
+.aurora{background:linear-gradient(180deg,#e7eefb 0%,var(--bg) 45%)}
+:root[data-theme=dark] .aurora{background:linear-gradient(180deg,#0f1424 0%,var(--bg) 50%)}
+.aurora i{display:none}
+.large h1{background:none;color:var(--text)}
+
+/* Mono labels everywhere, like instrument readouts */
+.card>h3,.sec,.cc-k{font-family:var(--mono);font-size:11.5px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.card>h3 .link{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;letter-spacing:0;text-transform:none}
+.sec{margin:22px 6px 8px}
+.card .sec,.cg-body .sec,.sheet .sec{font-size:11px}
+.tag{font-family:var(--mono);font-weight:500;letter-spacing:.02em}
+.card,.stat{border-radius:26px}
+
+/* Ink buttons, sun-yellow segmented pill */
+.btn.primary{background:var(--ink);color:var(--on-ink);box-shadow:0 8px 18px rgba(0,0,0,.18)}
+.fab{background:var(--ink);color:var(--on-ink);box-shadow:0 12px 26px rgba(0,0,0,.28)}
+.seg-pill,.seg button.on{background:var(--sun)!important;box-shadow:0 3px 10px rgba(200,150,0,.25)!important}
+.seg button.on{color:#111}
+.seg.has-pill button.on{background:transparent!important;box-shadow:none!important}
+.seg button{font-family:var(--mono);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+
+/* Plain bottom bar */
+.tabs{left:0;right:0;bottom:0;border-radius:0;padding:8px 6px calc(6px + env(safe-area-inset-bottom));border:0;border-top:.5px solid var(--line);background:color-mix(in srgb,var(--card) 92%,transparent);box-shadow:none}
+:root[data-theme=dark] .tabs{background:rgba(18,18,20,.92)}
+.tab-blob{display:none}
+.tabs button{border-radius:12px;color:#a1a1a6}
+.tabs button.on{color:var(--ink)}
+.tabs button.on svg{stroke-width:2.3}
+.fab{bottom:calc(76px + env(safe-area-inset-bottom))}
+#view{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+
+/* ---------- Home sky ---------- */
+body[data-view=home] .large{display:none}
+body[data-view=home]:not(.scrolled) .top{background:transparent;border-bottom-color:transparent}
+.sky{--sky1:#1f78e0;--sky2:#6bb8f2;--tx:#fff;position:relative;margin:calc(-44px - env(safe-area-inset-top)) calc(50% - 50vw) 0;padding:calc(50px + env(safe-area-inset-top)) max(18px,calc(50vw - 292px)) 6px;color:var(--tx);
+  background:linear-gradient(180deg,var(--sky1) 0%,var(--sky2) 60%,color-mix(in srgb,var(--sky2) 40%,var(--bg)) 71%,var(--bg) 80%)}
+.sky-morning{--sky1:#3d86e0;--sky2:#8cc7f3}
+.sky-day{--sky1:#1468d8;--sky2:#5aaff2}
+.sky-evening{--sky1:#c9577a;--sky2:#f59a7b}
+.sky-night{--sky1:#0d1838;--sky2:#34468e}
+:root[data-theme=dark] .sky-morning,:root[data-theme=dark] .sky-day{--sky1:#0f3a7a;--sky2:#2f6fb8}
+:root[data-theme=dark] .sky-evening{--sky1:#5b2140;--sky2:#9a4a55}
+.sky-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pill-chip{display:inline-flex;align-items:center;gap:8px;max-width:72%;font-family:var(--mono);font-size:11.5px;font-weight:500;letter-spacing:.07em;color:#fff;padding:9px 14px;border-radius:99px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill-chip i{flex:none;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.7)}
+.sky-date{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;opacity:.85}
+.headline{font-size:27px;font-weight:700;line-height:1.18;letter-spacing:-.025em;margin:18px 2px 18px;text-wrap:balance}
+.meter{position:relative;display:block;width:100%;height:46px;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);text-align:center}
+.meter i{position:absolute;left:0;top:0;bottom:0;width:var(--w);background:linear-gradient(90deg,#c9e65a,#f3ea62);border-radius:0 10px 10px 0}
+#view.enter .meter i{animation:meterIn 1.2s .3s cubic-bezier(.3,.9,.3,1) backwards}
+@keyframes meterIn{from{width:0}}
+.meter span{position:relative;font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.05em;line-height:44px;color:rgba(15,25,45,.78)}
+.sky-night .meter span{color:#fff}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:156px;padding:13px 14px 12px;border-radius:24px;text-align:left;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.25);transition:transform .2s cubic-bezier(.34,1.5,.64,1)}
+.tile:active{transform:scale(.95)}
+.tile-k{display:flex;justify-content:space-between;width:100%;font-family:var(--mono);font-size:11px;letter-spacing:.07em}
+.tile-n{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin-top:auto}
+.tile-n small,.cc-big small{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.05em;margin:0 3px 0 2px;opacity:.85}
+.tile-s{font-family:var(--mono);font-size:10.5px;opacity:.85;letter-spacing:.02em}
+.tile-btn{align-self:stretch;margin-top:10px;text-align:center;font-family:var(--mono);font-size:11.5px;padding:7px;border-radius:12px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3)}
+.gscale{position:relative;display:block;width:100%;height:4px;margin:8px 0 2px;border-radius:4px;background:linear-gradient(90deg,#34c759,#c8e64a 30%,#ffd54a 50%,#ff9f0a 65%,#ff3b30)}
+.gscale i{position:absolute;top:-3px;width:4px;height:10px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.25)}
+.strip{display:flex;justify-content:space-around;gap:6px;margin-top:12px;padding:12px 10px;border-radius:16px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);font-family:var(--mono);font-size:11px;letter-spacing:.03em;white-space:nowrap;overflow:hidden}
+.strip span{overflow:hidden;text-overflow:ellipsis}
+/* semester arc sits on the light part of the sky */
+.arc{position:relative;margin:22px -4px 0;color:var(--text)}
+.arc svg{display:block;width:100%;overflow:visible}
+.arc-track,.arc-fill{fill:none;stroke-width:12;stroke-linecap:round}
+.arc-track{stroke:color-mix(in srgb,var(--text) 10%,transparent)}
+.arc-fill{stroke:url(#arcg)}
+#view.enter .arc-fill{animation:arcIn 1.4s .4s cubic-bezier(.3,.9,.3,1) backwards}
+@keyframes arcIn{from{stroke-dasharray:0 100}}
+.arc-lbl{font-family:var(--mono);font-size:9px;letter-spacing:.12em;fill:var(--muted)}
+.sun-core{fill:#ffc93c;stroke:#fff;stroke-width:2.5}
+.sun-glow{fill:#ffc93c;opacity:.3;animation:sunGlow 2.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes sunGlow{50%{transform:scale(1.5);opacity:.12}}
+.arc-mid{position:absolute;left:0;right:0;top:44%;text-align:center}
+.arc-mid b{display:block;font-size:26px;font-weight:700;letter-spacing:-.02em}
+.arc-mid span{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.04em}
+.arc-ends{display:flex;justify-content:space-between;padding:6px 8px 4px;font-size:17px;font-weight:600}
+.arc-ends span{display:flex;flex-direction:column}
+.arc-ends span:last-child{text-align:right}
+.arc-ends small{font-family:var(--mono);font-size:10.5px;font-weight:400;color:var(--muted);letter-spacing:.05em}
+.arc-set{display:block;width:100%;margin-top:18px;padding:14px 16px;border-radius:20px;background:var(--glass);border:1px dashed color-mix(in srgb,var(--text) 22%,transparent);color:var(--text);text-align:left}
+.arc-set b{display:block;font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.arc-set span{font-size:14px}
+
+/* ---------- Dark "This week" panel with a notched tab ---------- */
+.ink{margin:18px 0 14px;--k:#0f0f12;color:#fff}
+:root[data-theme=dark] .ink{--k:#1d1d22}
+.ink-tab{position:relative;display:inline-block;padding:14px 22px 6px;background:var(--k);border-radius:26px 26px 0 0;font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--lime)}
+.ink-tab::after{content:"";position:absolute;right:-26px;bottom:0;width:26px;height:26px;background:radial-gradient(circle at 100% 0,transparent 25.5px,var(--k) 26px)}
+.ink-body{background:var(--k);border-radius:0 26px 26px 26px;padding:6px 18px 10px;box-shadow:0 18px 34px -14px rgba(0,0,0,.45)}
+.ink-row{display:flex;align-items:center;gap:14px;width:100%;padding:13px 0;text-align:left;color:#fff}
+.ink-row+.ink-row{border-top:1px solid rgba(255,255,255,.08)}
+.ink-row svg{flex:none;width:26px;height:26px;fill:none;stroke:var(--lime);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ink-row b{display:block;font-size:15px;font-weight:600}
+.ink-row small{font-family:var(--mono);font-size:10.5px;color:rgba(255,255,255,.5);letter-spacing:.03em}
+.ink-row em{font-style:normal;font-size:24px;font-weight:600;letter-spacing:-.02em}
+.ink-row:active{opacity:.6}
+
+/* ---------- Charts (Progress → Report) ---------- */
+.cc{padding:16px 16px 14px}
+.cc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
+.cc-k{line-height:1.5}
+.cc-big{font-size:36px;font-weight:500;letter-spacing:-.03em;line-height:1}
+.cc-foot{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-top:10px}
+.cc-delta{font-family:var(--mono);font-size:11px;margin:-6px 0 4px;text-align:right}
+.bars{position:relative;display:flex;align-items:flex-end;gap:8px;height:170px;padding:0 30px 22px 0}
+.gl{position:absolute;left:0;right:0;height:0;border-top:1px dashed color-mix(in srgb,var(--text) 18%,transparent)}
+.gl em{position:absolute;right:0;top:-7px;font-style:normal;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.bcol{position:relative;flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.bcol i{display:block;width:62%;max-width:26px;min-height:2px;border-radius:5px 5px 2px 2px;background:linear-gradient(180deg,#ff9f0a,#ff6a1a)}
+#view.enter .bcol i{animation:barUp .8s cubic-bezier(.34,1.3,.64,1) backwards;animation-delay:calc(var(--d) + .2s);transform-origin:bottom}
+@keyframes barUp{from{transform:scaleY(0)}}
+.bcol span{position:absolute;bottom:-20px;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.bcol.today span{color:var(--text);font-weight:600}
+.line{display:block;width:100%;overflow:visible}
+.l-line{fill:none;stroke:url(#lg);stroke-width:3;stroke-linecap:round}
+#view.enter .l-line{stroke-dasharray:100;animation:draw 1.4s .2s ease both}
+@keyframes draw{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+#view.enter .l-area,#view.enter .l-tip,#view.enter .l-dot,#view.enter .l-drop{animation:fadein .5s 1.2s both}
+@keyframes fadein{from{opacity:0}}
+.l-drop{stroke:#ff5e57;stroke-width:1;stroke-dasharray:3 3;opacity:.6}
+.l-dot{fill:#fff;stroke:#ff3b6b;stroke-width:3}
+.l-tip rect{fill:#17172a}
+.l-tip text{fill:#fff;font-family:var(--mono);font-size:10px}
+.l-x{font-family:var(--mono);font-size:8.5px;fill:var(--muted)}
+@media (prefers-reduced-motion:reduce){.sun-glow{animation:none}}
