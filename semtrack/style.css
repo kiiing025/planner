@@ -832,8 +832,8 @@ body[data-view=home]:not(.scrolled) .top{background:transparent;border-bottom-co
 .l-x{font-family:var(--mono);font-size:8.5px;fill:var(--muted)}
 @media (prefers-reduced-motion:reduce){.sun-glow{animation:none}}
 
-/* No double-tap zoom (v17). Pinch-to-zoom still works for reading small text. */
-html,body,button,a,input,select,textarea,label,summary,[data-act]{touch-action:manipulation}
+/* No zooming at all (v19): no double-tap zoom, no pinch zoom. Scrolling still works. */
+html,body,*{touch-action:pan-x pan-y}
 
 /* =====================================================================
    Fluid sheets (v18): the + sheet grows out of the button, the page

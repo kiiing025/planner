@@ -102,7 +102,7 @@ Find it under **Classes → Attendance**. Record **Absent**, **Late** or **Excus
 ## 🔄 Updating the app later
 
 If you change any file:
-1. Open `sw.js` and bump the version, e.g. `semtrack-v18` → `semtrack-v19`. Also change `APP_VERSION` at the top of `app.js` to match (`1.19`).
+1. Open `sw.js` and bump the version, e.g. `semtrack-v19` → `semtrack-v20`. Also change `APP_VERSION` at the top of `app.js` to match (`1.20`).
 2. Upload the changed files to the same folder in the GitHub repository.
 3. Wait about a minute, then open the app on iPhone with internet on. It checks for updates each time it comes on screen and refreshes itself within a few seconds (it waits if a form is open).
 
@@ -110,7 +110,7 @@ If an iPhone is still on a version from before automatic updates (v1 or v2), swi
 
 Your data is not affected by updates.
 
-**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.18*. The last number matches the `semtrack-v18` cache in `sw.js`.
+**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.19*. The last number matches the `semtrack-v19` cache in `sw.js`.
 
 ## 💻 Test on the laptop (optional)
 
@@ -136,6 +136,7 @@ Imports assignments, quizzes and due dates from your Classroom classes as tasks,
 - **Charts (Progress → Report):** orange bars for focus time in the last 7 days, and a smooth line of tasks done per week for the last 8 weeks.
 - **Style:** small monospace labels with big numbers, frosted cards, black buttons, a yellow segmented control. Back buttons say where they go, sub-pages slide in, and sheets spring up.
 - **The + sheet** grows out of the + button like a bubble while the page behind tucks back; the fields spring in one by one. Swipe the sheet down (or flick it) to close it; a short slow drag springs back.
+- **No zooming:** double-tap and pinch zoom are turned off so the app stays fixed like a native app. To magnify anything, use iPhone Settings → Accessibility → Zoom.
 - If iPhone **Reduce Motion** is on, the animations are turned off.
 
 ## Features

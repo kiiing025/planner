@@ -3,7 +3,7 @@
    Privacy: everything you enter is stored in this browser's IndexedDB on this device only.
    The page's Content-Security-Policy blocks requests to any other website. */
 
-const APP_VERSION = '1.18'; // keep the last number equal to CACHE in sw.js (semtrack-v18)
+const APP_VERSION = '1.19'; // keep the last number equal to CACHE in sw.js (semtrack-v19)
 
 // ---------- small helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -350,6 +350,9 @@ function openSheet(title, inner, { onSubmit, onMount } = {}) {
   requestAnimationFrame(() => requestAnimationFrame(() => { if (document.body.classList.contains('sheet-open')) root.classList.add('open'); }));
 }
 let sheetOrigin = null;
+// iPhone ignores "no zoom" in the page settings, so block pinch gestures directly.
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 // Swipe the sheet down to close it; let go early and it springs back.
 function sheetDrag(panel, root) {
   let y0 = null, dy = 0, t0 = 0, dragging = false;
