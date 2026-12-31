@@ -3,7 +3,7 @@
    Privacy: everything you enter is stored in this browser's IndexedDB on this device only.
    The page's Content-Security-Policy blocks requests to any other website. */
 
-const APP_VERSION = '1.16'; // keep the last number equal to CACHE in sw.js (semtrack-v16)
+const APP_VERSION = '1.18'; // keep the last number equal to CACHE in sw.js (semtrack-v18)
 
 // ---------- small helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -333,16 +333,63 @@ function openSheet(title, inner, { onSubmit, onMount } = {}) {
     if (r !== false) closeSheet();
   });
   if (onMount) onMount(form);
+  // Opened with the + button: the sheet grows out of the button like a bubble.
+  const fromFab = sheetOrigin && Date.now() - sheetOrigin.t < 500 && motionOK() && !root.classList.contains('open');
+  sheetOrigin = null;
+  root.classList.toggle('from-fab', !!fromFab);
+  if (fromFab) {
+    const f = $('#fab').getBoundingClientRect(), pr = form.getBoundingClientRect();
+    form.style.setProperty('--fx', (f.left + f.width / 2 - pr.left) + 'px');
+    form.style.setProperty('--fy', (f.top + f.height / 2 - (pr.top - 40)) + 'px');
+  }
+  // The page behind tucks back around the middle of the screen.
+  const v = $('#view');
+  v.style.setProperty('--tuck', (window.scrollY + window.innerHeight * 0.45 - v.offsetTop) + 'px');
+  sheetDrag(form, root);
   document.body.classList.add('sheet-open');
   requestAnimationFrame(() => requestAnimationFrame(() => { if (document.body.classList.contains('sheet-open')) root.classList.add('open'); }));
+}
+let sheetOrigin = null;
+// Swipe the sheet down to close it; let go early and it springs back.
+function sheetDrag(panel, root) {
+  let y0 = null, dy = 0, t0 = 0, dragging = false;
+  const backdrop = $('.backdrop', root);
+  panel.addEventListener('touchstart', e => {
+    const onTop = e.target.closest('.handle, .sheet-head');
+    if (!onTop && (panel.scrollTop > 0 || e.target.closest('textarea, select, input[type=range]'))) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); dragging = false;
+  }, { passive: true });
+  panel.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!dragging && dy > 6 && panel.scrollTop <= 0) { dragging = true; root.classList.add('dragging'); }
+    if (!dragging) return;
+    e.preventDefault();
+    const pull = Math.max(0, dy);
+    panel.style.transform = `translateY(${pull}px)`;
+    backdrop.style.opacity = String(Math.max(0, 1 - pull / 500));
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!dragging) return;
+    dragging = false;
+    root.classList.remove('dragging');
+    const fast = dy / Math.max(1, Date.now() - t0) > 0.6;
+    backdrop.style.opacity = '';
+    if (dy > 130 || (fast && dy > 40)) { root.classList.remove('from-fab'); panel.style.transform = ''; closeSheet(); }
+    else panel.style.transform = '';
+  };
+  panel.addEventListener('touchend', end);
+  panel.addEventListener('touchcancel', end);
 }
 function closeSheet() {
   const root = $('#sheet');
   root.classList.remove('open');
   document.body.classList.remove('sheet-open');
   clearTimeout(sheetClearTimer);
-  sheetClearTimer = setTimeout(() => { if (!root.classList.contains('open')) root.innerHTML = ''; }, 280);
-  if (updateReady) setTimeout(applyUpdate, 320);
+  sheetClearTimer = setTimeout(() => { if (!root.classList.contains('open')) { root.innerHTML = ''; root.classList.remove('from-fab'); } }, 560);
+  if (updateReady) setTimeout(applyUpdate, 600);
 }
 const sheetOpen = () => $('#sheet').classList.contains('open');
 
@@ -3270,7 +3317,7 @@ const ACT = {
     UI.navDir = 'pop';
     go(to, false);
   },
-  fab: () => ({ class: () => (UI.classTab === 'grades' ? gradeForm(UI.classId) : taskForm(null, { subjectId: UI.classId })), home: taskForm, tasks: taskForm, schedule: () => (UI.schedMode === 'attend' ? attendanceForm() : classForm()), notes: noteForm, progress: gradeForm })[UI.view]?.(),
+  fab: () => (sheetOrigin = { t: Date.now() }, { class: () => (UI.classTab === 'grades' ? gradeForm(UI.classId) : taskForm(null, { subjectId: UI.classId })), home: taskForm, tasks: taskForm, schedule: () => (UI.schedMode === 'attend' ? attendanceForm() : classForm()), notes: noteForm, progress: gradeForm })[UI.view]?.(),
   'close-sheet': closeSheet,
 
   'toggle-task': el => {

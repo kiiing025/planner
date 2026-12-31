@@ -102,7 +102,7 @@ Find it under **Classes → Attendance**. Record **Absent**, **Late** or **Excus
 ## 🔄 Updating the app later
 
 If you change any file:
-1. Open `sw.js` and bump the version, e.g. `semtrack-v16` → `semtrack-v17`. Also change `APP_VERSION` at the top of `app.js` to match (`1.17`).
+1. Open `sw.js` and bump the version, e.g. `semtrack-v18` → `semtrack-v19`. Also change `APP_VERSION` at the top of `app.js` to match (`1.19`).
 2. Upload the changed files to the same folder in the GitHub repository.
 3. Wait about a minute, then open the app on iPhone with internet on. It checks for updates each time it comes on screen and refreshes itself within a few seconds (it waits if a form is open).
 
@@ -110,7 +110,7 @@ If an iPhone is still on a version from before automatic updates (v1 or v2), swi
 
 Your data is not affected by updates.
 
-**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.16*. The last number matches the `semtrack-v16` cache in `sw.js`.
+**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.18*. The last number matches the `semtrack-v18` cache in `sw.js`.
 
 ## 💻 Test on the laptop (optional)
 
