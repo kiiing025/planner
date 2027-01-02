@@ -3,7 +3,7 @@
    Privacy: everything you enter is stored in this browser's IndexedDB on this device only.
    The page's Content-Security-Policy blocks requests to any other website. */
 
-const APP_VERSION = '1.20'; // keep the last number equal to CACHE in sw.js (semtrack-v20)
+const APP_VERSION = '1.21'; // keep the last number equal to CACHE in sw.js (semtrack-v21)
 
 // ---------- small helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3250,8 +3250,8 @@ async function notify(title, body) {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return false;
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
-    if (reg) { await reg.showNotification(title, { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: title + body }); return true; }
-    new Notification(title, { body, icon: 'icons/icon-192.png' });
+    if (reg) { await reg.showNotification(title, { body, icon: 'icons/goat-192.png', badge: 'icons/goat-192.png', tag: title + body }); return true; }
+    new Notification(title, { body, icon: 'icons/goat-192.png' });
     return true;
   } catch { return false; }
 }

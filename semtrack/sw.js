@@ -1,16 +1,16 @@
 /* SemTrack service worker: keeps the app working offline.
    It only caches the app's own files. Your data lives in IndexedDB, never here.
    When you change any app file, bump CACHE (e.g. semtrack-v7) so phones pick up the update. */
-const CACHE = 'semtrack-v20';
+const CACHE = 'semtrack-v21';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './manifest.webmanifest',
-  './icons/icon-180.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
+  './icons/goat-180.png',
+  './icons/goat-192.png',
+  './icons/goat-512.png',
 ];
 
 self.addEventListener('install', e => {
