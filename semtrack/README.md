@@ -102,7 +102,7 @@ Find it under **Classes → Attendance**. Record **Absent**, **Late** or **Excus
 ## 🔄 Updating the app later
 
 If you change any file:
-1. Open `sw.js` and bump the version, e.g. `semtrack-v19` → `semtrack-v20`. Also change `APP_VERSION` at the top of `app.js` to match (`1.20`).
+1. Open `sw.js` and bump the version, e.g. `semtrack-v20` → `semtrack-v21`. Also change `APP_VERSION` at the top of `app.js` to match (`1.21`).
 2. Upload the changed files to the same folder in the GitHub repository.
 3. Wait about a minute, then open the app on iPhone with internet on. It checks for updates each time it comes on screen and refreshes itself within a few seconds (it waits if a form is open).
 
@@ -110,7 +110,7 @@ If an iPhone is still on a version from before automatic updates (v1 or v2), swi
 
 Your data is not affected by updates.
 
-**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.19*. The last number matches the `semtrack-v19` cache in `sw.js`.
+**To check which version your iPhone has:** open More and look at the bottom line, e.g. *SemTrack v1.20*. The last number matches the `semtrack-v20` cache in `sw.js`.
 
 ## 💻 Test on the laptop (optional)
 
@@ -130,6 +130,7 @@ Imports assignments, quizzes and due dates from your Classroom classes as tasks,
 
 ## 🎨 Look and feel (v1.16)
 
+- **Logo (v1.20):** a line-drawn Capricorn goat with a diamond between its horns that doubles as a graduation cap, white on black. On launch the goat assembles itself and the cap drops onto its head.
 - **Home sky:** the top of Home is a sky that follows the time of day (blue morning and midday, pink-orange evening, deep navy night). It shows your next class, a one-line summary of your week, a progress bar of this week's tasks, GPA and focus tiles, and a strip with the room, streak and classes today.
 - **Semester arc:** a sun moves along an arc from START to FINALS and shows which week you're in. Set the start date in More → Settings → Attendance.
 - **This week panel:** a dark card with a notched tab: tasks done, focus time, classes and overdue. Each row opens its page.

@@ -3,7 +3,7 @@
    Privacy: everything you enter is stored in this browser's IndexedDB on this device only.
    The page's Content-Security-Policy blocks requests to any other website. */
 
-const APP_VERSION = '1.19'; // keep the last number equal to CACHE in sw.js (semtrack-v19)
+const APP_VERSION = '1.20'; // keep the last number equal to CACHE in sw.js (semtrack-v20)
 
 // ---------- small helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -3797,8 +3797,8 @@ $('#forgot-pin').addEventListener('click', async () => {
 // version every time the app comes back to the screen, and switch to it automatically.
 let swReg = null, updateReady = false;
 // ---------- splash screen ----------
-// Shows the icon for about a second on launch, then fades into the app (or the PIN screen).
-const SPLASH_MIN = 1000;
+// Shows the animated Capricorn logo on launch, then fades into the app (or the PIN screen).
+const SPLASH_MIN = motionOK() ? 1700 : 900; // long enough for the goat to assemble and the cap to land
 function hideSplash() {
   const el = $('#splash');
   if (!el || el.classList.contains('hide')) return;

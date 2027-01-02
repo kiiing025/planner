@@ -20,11 +20,21 @@
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-<div id="splash" class="splash" aria-hidden="true"><img src="icons/icon-192.png" alt=""><b>SemTrack</b><span>School Planner</span></div>
+<div id="splash" class="splash" aria-hidden="true">
+  <svg class="goat" viewBox="0 0 120 120"><g transform="translate(60 60) scale(1.22) translate(-60 -55.5)" fill="#f2f2f2" stroke="#f2f2f2">
+    <path class="g-hl" d="M30 30 C38 22 50 24 54 34 C57 42 56 52 51 60 L48.5 58.5 C52 51 52.5 43 50 36 C47 29 39 27 30 30 Z"/>
+    <path class="g-hr" d="M90 30 C82 22 70 24 66 34 C63 42 64 52 69 60 L71.5 58.5 C68 51 67.5 43 70 36 C73 29 81 27 90 30 Z"/>
+    <path class="g-el" d="M50.5 62 C45 58 38 58 31 62 C38 65.5 45 65.5 50.5 62 Z"/>
+    <path class="g-er" d="M69.5 62 C75 58 82 58 89 62 C82 65.5 75 65.5 69.5 62 Z"/>
+    <g class="g-face"><path d="M47.5 66 L60 90 L72.5 66 L69 66 L60 83 L51 66 Z"/><path d="M53.5 66 Q60 71 66.5 66" fill="none" stroke-width="1.8" stroke-linecap="round"/></g>
+    <path class="g-cap" d="M60 21 L66.5 25 L60 29 L53.5 25 Z"/>
+  </g></svg>
+  <b>SemTrack</b><span>School Planner</span>
+</div>
 
 <div id="lock" class="lock" hidden>
   <form id="lock-form" class="lock-box">
-    <img src="icons/icon-192.png" alt="" class="lock-logo">
+    <img src="icons/icon-512.png" alt="" class="lock-logo">
     <h1>SemTrack</h1>
     <p class="muted">Enter your PIN</p>
     <input id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="8" required aria-label="PIN">
